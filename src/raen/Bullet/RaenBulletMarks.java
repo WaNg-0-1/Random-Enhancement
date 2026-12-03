@@ -66,6 +66,19 @@ public class RaenBulletMarks {
         return getBulletMark(bullet, mark) > 0;
     }
 
+    /**
+     * 子弹上是否已经有任何标签 / 任何外来 {@code data} 标记。
+     * <p>
+     * 矩阵节点只给「完全干净」的子弹施加一次效果；如果 {@code data} 是别的方块自己的
+     * 去重对象（既不是 Set 也不是 String），也按「已被占用」处理，宁可不施加。
+     */
+    public static boolean hasAnyMark(Bullet bullet) {
+        Object data = bullet == null ? null : bullet.data;
+        if (data instanceof Set) return !((Set<?>) data).isEmpty();
+        if (data instanceof String) return !((String) data).isEmpty();
+        return data != null;
+    }
+
     /** 移除指定标签（含「标签名*层数」形式） */
     public static void removeBulletMark(Bullet bullet, String mark) {
         if (bullet == null || mark == null || mark.isEmpty()) return;

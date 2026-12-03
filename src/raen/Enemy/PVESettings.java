@@ -4,12 +4,19 @@ import arc.Events;
 import mindustry.Vars;
 import mindustry.game.EventType;
 import raen.Bullet.RaenApplyBlock;
+import raen.Bullet.RaenMatrix;
 public class PVESettings {
     public static final String KEY_DIFFICULTY = "raen-pve-difficulty";
     /** 「作用于所有单位」开关，默认关闭。 */
     public static final String KEY_ALL_TEAMS  = "raen-pve-all-teams";
     /** 「核心自带 0 层能量施加领域」开关，默认关闭。 */
     public static final String KEY_CORE_FIELD = "raen-pve-core-field";
+    /** 「启动矩阵网」开关，默认关闭。 */
+    public static final String KEY_MATRIX = "raen-pve-matrix";
+    /** 矩阵网：是否无视敌方核心禁建范围生成节点（默认关闭 = 不生成）。 */
+    public static final String KEY_MATRIX_IGNORE_CORE = "raen-pve-matrix-ignore-core";
+    /** 矩阵网：是否无视敌人出生点禁建范围生成节点（默认关闭 = 不生成）。 */
+    public static final String KEY_MATRIX_IGNORE_SPAWN = "raen-pve-matrix-ignore-spawn";
     public static final int OFF    = 0;
     public static final int EASY   = 1;
     public static final int HARD   = 2;
@@ -35,6 +42,10 @@ public class PVESettings {
         Events.on(EventType.ClientLoadEvent.class, event -> registerSlider());
         // 启动时把存档里的开关值灌给核心领域系统（注册已在 RaenBlocks.loadContent 里完成）
         RaenApplyBlock.CoreFields.setEnabled(isCoreFieldEnabled());
+        // 矩阵网同样在启动时恢复开关值；两个「无视禁建」规则一起恢复
+        RaenMatrix.setIgnoreCoreNoBuild(isMatrixIgnoreCore());
+        RaenMatrix.setIgnoreSpawnNoBuild(isMatrixIgnoreSpawn());
+        RaenMatrix.setEnabled(isMatrixEnabled());
     }
     public static int getDifficulty() {
         if (Core.settings == null) return DEFAULT;
@@ -63,6 +74,24 @@ public class PVESettings {
     public static boolean isCoreFieldEnabled() {
         if (Core.settings == null) return false;
         return Core.settings.getBool(KEY_CORE_FIELD, false);
+    }
+
+    /** 是否启用矩阵节点网（默认关闭）。 */
+    public static boolean isMatrixEnabled() {
+        if (Core.settings == null) return false;
+        return Core.settings.getBool(KEY_MATRIX, false);
+    }
+
+    /** 矩阵节点是否允许生成在敌方核心禁建范围内（默认关闭）。 */
+    public static boolean isMatrixIgnoreCore() {
+        if (Core.settings == null) return false;
+        return Core.settings.getBool(KEY_MATRIX_IGNORE_CORE, false);
+    }
+
+    /** 矩阵节点是否允许生成在敌人出生点禁建范围内（默认关闭）。 */
+    public static boolean isMatrixIgnoreSpawn() {
+        if (Core.settings == null) return false;
+        return Core.settings.getBool(KEY_MATRIX_IGNORE_SPAWN, false);
     }
     public static float getDifficultyMultiplier() {
         switch (getDifficulty()) {
@@ -111,6 +140,20 @@ public class PVESettings {
                 // 第二个开关：地图内的核心自带 0 层能量正方形施加领域（只挂主标签）。
                 // 用带回调的重载：点一下立即生效，不用等下次进图 / 下次扫描。
                 table.checkPref(KEY_CORE_FIELD, false, value -> RaenApplyBlock.CoreFields.setEnabled(value));
+
+                // 矩阵网总开关：默认关闭；打开后才显示下面两个「无视禁建」规则。
+                // 关闭时把已经挂在单位身上的 MatrixA/B/C 随机替换掉（详见 BuffManager）。
+                table.checkPref(KEY_MATRIX, false, value -> {
+                    RaenMatrix.setEnabled(value);
+                    BuffManager.onMatrixSettingChanged(value);
+                });
+
+                // 两个附加规则直接用标准 checkPref：会进入 settings 列表，重建时不会丢；
+                // 始终显示，矩阵总开关关闭时只保存值、不生效。
+                table.checkPref(KEY_MATRIX_IGNORE_CORE, false,
+                        value -> RaenMatrix.setIgnoreCoreNoBuild(value));
+                table.checkPref(KEY_MATRIX_IGNORE_SPAWN, false,
+                        value -> RaenMatrix.setIgnoreSpawnNoBuild(value));
             });
         } catch (Exception e) {
             arc.util.Log.err("raen-pve: 难度滑块注册失败", e);

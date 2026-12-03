@@ -71,7 +71,9 @@ public class KineticBulletType extends MissileBulletType{
 
     // ───────────────────────── 可调参数 ─────────────────────────
 
-    /** 最高伤害倍率，倍率恒为 [1, maxDamageMultiplier] */
+    /** 最低伤害倍率（出生时）：默认 1，自爆导弹可设为 0.5 */
+    public float minDamageMultiplier = 1f;
+    /** 最高伤害倍率，倍率恒为 [minDamageMultiplier, maxDamageMultiplier] */
     public float maxDamageMultiplier = 2.5f;
     /** 射程（格），内部换算为世界单位 = rangeTiles * tilesize(8) */
     public float rangeTiles = 45f;
@@ -261,18 +263,19 @@ public class KineticBulletType extends MissileBulletType{
 
     // ───────────────────────── 伤害倍率 ─────────────────────────
 
-    /** 当前动能倍率，范围 [1, maxDamageMultiplier] */
+    /** 当前动能倍率，范围 [minDamageMultiplier, maxDamageMultiplier] */
     public float kineticMultiplier(Bullet b){
         float start = b.fdata > 0f ? b.fdata : startSpeed();
         float span = Math.max(speedForMaxDamage - start, 0.001f);
         float t = Mathf.clamp((b.vel.len() - start) / span, 0f, 1f);
         if(damageRampPow != 1f) t = (float)Math.pow(t, Math.max(0.01f, damageRampPow));
-        return 1f + (maxDamageMultiplier - 1f) * t;
+        return Mathf.lerp(minDamageMultiplier, maxDamageMultiplier, t);
     }
 
     /** 充能度 0~1，供绘制 / 外部逻辑使用 */
     public float charge(Bullet b){
-        return Mathf.clamp((kineticMultiplier(b) - 1f) / Math.max(maxDamageMultiplier - 1f, 0.001f), 0f, 1f);
+        return Mathf.clamp((kineticMultiplier(b) - minDamageMultiplier)
+                / Math.max(maxDamageMultiplier - minDamageMultiplier, 0.001f), 0f, 1f);
     }
 
     @Override
@@ -289,7 +292,7 @@ public class KineticBulletType extends MissileBulletType{
 
         // 记录本发子弹的真实初速（可能受 velocityScl 影响）
         b.fdata = b.vel.len();
-        b.damage = damage * b.damageMultiplier();   // 出生时倍率 = 1
+        b.damage = damage * b.damageMultiplier() * minDamageMultiplier;   // 出生时倍率 = minDamageMultiplier
     }
 
     @Override

@@ -62,6 +62,7 @@ public class raenMod extends Mod {
         TeamHealthEffect.registerTick();
         SharedRecoveryEffect.registerTick();
         SalvageEffect.registerEvents();
+        raen.Enemy.StatusEffectCore.SelfDestructEffect.registerEvents();
         // 残影：寿命推进 / 消散回血 / 存档前清场（残影身上没有本效果，只能走全局钩子）
         raen.Enemy.StatusEffectCore.AfterimageEffect.registerHooks();
         EnemyBuildingBoost.init();
@@ -85,7 +86,7 @@ public class raenMod extends Mod {
 }
 /*
 
-git tag v160.4.13
-git push origin v160.4.13
+git tag v160.4.14
+git push origin v160.4.14
 
  */

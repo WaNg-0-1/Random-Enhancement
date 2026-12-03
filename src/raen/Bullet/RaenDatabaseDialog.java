@@ -26,6 +26,8 @@ public class RaenDatabaseDialog extends DatabaseDialog {
     private static final String COLOR_FLAMMABLE = "FFAA5F";
     private static final String COLOR_RADIOACTIVE = "7BD86A";
     private static final String COLOR_CONDUCTIVE = "4DA6FF";
+    /** 矩阵段标题配色：与 MatrixA/B/C 的中档金色一致 */
+    private static final String COLOR_MATRIX = "FFD54A";
 
     public RaenDatabaseDialog() {
         cont.row();
@@ -89,6 +91,18 @@ public class RaenDatabaseDialog extends DatabaseDialog {
                     Core.bundle.get("raen.attr.radioactive"));
             attrEntry(pane, "raen.tag.attr.conductive.name", COLOR_CONDUCTIVE,
                     Core.bundle.format("raen.attr.charge", fmt(hit.chargeTagChance)));
+
+            // ⑤ 矩阵网
+            //    ⚠ 这里的数值与 RaenMatrix / MatrixEffect / bundle 文案需要同步；改参数时一起改。
+            //    放在标签详情最底部：它是「节点如何把领域效果/攻击送出去」的补充说明，
+            //    不是一种可以挂到子弹上的标签。
+            section(pane, Core.bundle.get("raen.database.section.matrix"),
+                    Core.bundle.get("raen.database.section.matrix.hint"));
+            matrixEntry(pane, "charge");
+            matrixEntry(pane, "node");
+            matrixEntry(pane, "combat");
+            matrixEntry(pane, "unit");
+            matrixEntry(pane, "rules");
         }).grow();
 
         dialog.addCloseButton();
@@ -138,6 +152,13 @@ public class RaenDatabaseDialog extends DatabaseDialog {
     /** 四属性标签的一条：标题走本地化 key，正文与方块详情共用 */
     private void attrEntry(Table pane, String nameKey, String color, String body) {
         entry(pane, "[#" + color + "]" + Core.bundle.get(nameKey) + "[]", body);
+    }
+
+    /** 矩阵段的一条：标题 / 正文都走 raen.database.matrix.<key>.* */
+    private void matrixEntry(Table pane, String key) {
+        entry(pane,
+                "[#" + COLOR_MATRIX + "]" + Core.bundle.get("raen.database.matrix." + key + ".title") + "[]",
+                Core.bundle.get("raen.database.matrix." + key + ".body"));
     }
 
     /** 与 RaenItemHit 的数值格式保持一致（整数不带小数） */

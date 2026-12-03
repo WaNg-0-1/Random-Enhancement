@@ -24,16 +24,17 @@ import static raen.Bullet.RaenEffectText.num;
  * <p>
  * 移植自测试模组的 {@code FzEffectZR}，只改了包名、类名与子弹标签名。
  * <p>
- * 命中叠加层数（无硬上限），满 {@link #maxStacks} 层（默认 40）进入「注入」状态 6 秒：
+ * 命中叠加层数（无硬上限），满 {@link #maxStacks} 层（默认 40）进入「注入」状态 5 秒：
  *   · 进入时快照目标有效血量（生命 + 护盾）
  *   · 期间继续命中，超出阈值的部分每层向 A 追加固定点数（可调）
- *   · 6 秒结束：计算  A = max(0, 进入有效血量 - 结束有效血量) + 溢出层数折算，
- *     其中【血量差部分】封顶在目标最大生命 × 30%（防止高频百分比伤害把它刷到爆表），
+ *   · 5 秒结束：计算  A = max(0, 进入有效血量 - 结束有效血量) + 溢出层数折算，
+ *     其中【血量差部分】封顶在目标最大生命 × 20%（防止高频百分比伤害把它刷到爆表），
  *     溢出层数折算（每层 0.75 点）不吃上限
- *     在目标处按已损失血量比例引爆（半径 10~25 格、伤害 A × 5%~50%），清空层数
- *   · 注入期间目标死亡：立即以 25 格半径造成 A 伤害
- *   · 视觉：注入期间在目标身上画一个碰撞体积大小的圆，像秒针一样扫过逐渐填满（6 秒填满一整圈）
- * 层数未满阈值时目标死亡无效果。作用于单位与建筑。
+ *     在目标处按已损失血量比例引爆（半径 2~8 格、伤害 A × 5%~50%），清空层数
+ *   · 注入期间目标死亡：立即以 5 格半径引爆，伤害 A × 50%
+ *   · 未满阈值死亡：以 3.6 格半径造成 层数 × 0.1 点伤害
+ *   · 视觉：注入期间在目标身上画一个碰撞体积大小的圆，像秒针一样扫过逐渐填满（5 秒填满一整圈）
+ * 作用于单位与建筑。
  */
 public class RaenEffectZR extends RaenEffectBase {
 
@@ -399,14 +400,16 @@ public class RaenEffectZR extends RaenEffectBase {
                 Core.bundle.format("raen.tag.zr.l1", maxStacks, num(injectDuration / 60f)) + "\n" +
                 "  · " + Core.bundle.get("raen.tag.zr.l2") + "\n" +
                 "  · " + Core.bundle.format("raen.tag.zr.l3", maxStacks, num(overflowDamagePerStack)) + "\n" +
-                "  · " + Core.bundle.get("raen.tag.zr.l4") + "\n" +
+                "  · " + Core.bundle.format("raen.tag.zr.l4", num(overflowDamagePerStack)) + "\n" +
                 "    " + Core.bundle.format("raen.tag.zr.l5", num(injectDamageCapRatio * 100f)) + "\n" +
-                "  · " + Core.bundle.format("raen.tag.zr.l6", num(deathRadius)) + "\n" +
+                "  · " + Core.bundle.format("raen.tag.zr.l6", num(deathRadius),
+                        num(maxDamageRatio * 100f)) + "\n" +
                 "  · " + Core.bundle.format("raen.tag.zr.l7", num(injectDuration / 60f)) + "\n" +
-                "    " + Core.bundle.format("raen.tag.zr.l8", num(minRadius), num(maxRadius)) + "\n" +
-                "    " + Core.bundle.format("raen.tag.zr.l9", num(minDamageRatio * 100f), num(maxDamageRatio * 100f)) + "\n" +
+                "    · " + Core.bundle.format("raen.tag.zr.l8", num(minRadius), num(maxRadius)) + "\n" +
+                "    · " + Core.bundle.format("raen.tag.zr.l9", num(minDamageRatio * 100f),
+                        num(maxDamageRatio * 100f)) + "\n" +
                 Core.bundle.format("raen.tag.zr.l10", maxStacks, num(deathPartialRadius),
-                        (int) (deathPartialMultiplier * 100)) + "\n" +
+                        num(deathPartialMultiplier)) + "\n" +
                 Core.bundle.get("raen.tag.zr.l11");
     }
 }

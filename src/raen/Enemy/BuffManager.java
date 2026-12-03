@@ -13,14 +13,20 @@ import mindustry.game.Team;
 import mindustry.gen.Groups;
 import mindustry.gen.Unit;
 import mindustry.type.StatusEffect;
+import raen.Bullet.RaenMatrix;
+import raen.Enemy.StatusEffectCore.MatrixEffect;
 public class BuffManager {
-    private static final float SCAN_INTERVAL = 2f * 59;
+    private static final float SCAN_INTERVAL = 1f * 59;
     private static final float BASE_DURATION   = 60f * 60f * 60f * 24f * 365f;
     /** 互斥自检间隔：10 秒扫一遍全场，发现同族并存就自愈。 */
     private static final float AUDIT_INTERVAL = 60f * 10f;
     private static StatusEffect[][] tierPools = null;  // 索引 = 效果等级（低 / 中 / 高）
     private static StatusEffect[]   allPool   = null;  // 全部效果，用于清理与判定
     private static StatusEffect[][] exclusiveGroups = null;  // 互斥组：同组效果不会共存
+    /** 矩阵三档：关闭矩阵功能时需要从单位身上摘掉并随机替换。 */
+    private static final StatusEffect[] MATRIX_EFFECTS = {
+            raenStatusEffects.MatrixA, raenStatusEffects.MatrixB, raenStatusEffects.MatrixC
+    };
     /** 已经抽过强化的单位：显式记账，保证「一个单位只强化一次」。 */
     private static final ObjectSet<Unit> rolledUnits = new ObjectSet<>();
     private static int   lastDifficulty = -1;
@@ -36,16 +42,32 @@ public class BuffManager {
         lastAllTeams   = PVESettings.isAllTeams();
 
         Events.on(EventType.UnitCreateEvent.class, event -> {
-            if (!shouldRun() || event.unit == null) return;
+            if (event.unit == null) return;
+            // 关闭矩阵功能后，已带矩阵状态的单位即使重新生成也要先换掉
+            if (!RaenMatrix.isEnabled()) replaceMatrixStatus(event.unit);
+            if (!shouldRun()) return;
             applyRandomBuffs(event.unit);
         });
         Events.on(EventType.UnitSpawnEvent.class, event -> {
-            if (!shouldRun() || event.unit == null) return;
+            if (event.unit == null) return;
+            if (!RaenMatrix.isEnabled()) replaceMatrixStatus(event.unit);
+            if (!shouldRun()) return;
             applyRandomBuffs(event.unit);
         });
         Events.run(EventType.Trigger.update, BuffManager::update);
         // 换图 / 读档：单位全部重建，「已强化」的记账要一起清掉。
-        Events.on(EventType.WorldLoadEvent.class, event -> rolledUnits.clear());
+        Events.on(EventType.WorldLoadEvent.class, event -> {
+            rolledUnits.clear();
+            if (!RaenMatrix.isEnabled()) replaceMatrixStatuses();
+        });
+    }
+
+    /**
+     * 设置界面关闭矩阵时调用：把已有单位身上的矩阵状态随机替换掉。
+     * 放在回调里立即执行，不必等下一次扫描。
+     */
+    public static void onMatrixSettingChanged(boolean enabled) {
+        if (!enabled) replaceMatrixStatuses();
     }
     private static void update() {
         if (!shouldRun()) return;
@@ -72,6 +94,7 @@ public class BuffManager {
         if (!PVESettings.isEnabled()) return;
 
         Groups.unit.each(unit -> {
+            if (!RaenMatrix.isEnabled()) replaceMatrixStatus(unit);
             if (!isTarget(unit)) return;
             if (!hasAnyBuff(unit)) applyRandomBuffs(unit);
         });
@@ -172,6 +195,42 @@ public class BuffManager {
             if (RaenStatusDriver.getDuration(unit, effect) > 0f) out.add(effect);
         }
     }
+
+    /** 关闭矩阵功能：把全场单位身上的矩阵状态摘掉，随机换一个同级/可用的其它效果。 */
+    private static void replaceMatrixStatuses() {
+        if (tierPools == null || allPool == null) return;
+        Groups.unit.each(BuffManager::replaceMatrixStatus);
+    }
+
+    /** 单个单位的矩阵状态替换；保留剩余时长，并避开已有效果的互斥组。 */
+    private static void replaceMatrixStatus(Unit unit) {
+        if (unit == null || !unit.isValid()) return;
+
+        StatusEffect removed = null;
+        float remaining = 0f;
+        for (StatusEffect effect : MATRIX_EFFECTS) {
+            if (effect == null) continue;
+            float duration = RaenStatusDriver.getDuration(unit, effect);
+            if (duration <= 0f) continue;
+            if (duration > remaining) {
+                remaining = duration;
+                removed = effect;
+            }
+            RaenStatusDriver.unapply(unit, effect);
+        }
+        if (removed == null) return;
+
+        Seq<StatusEffect> chosen = new Seq<>();
+        collectExisting(unit, chosen);
+        StatusEffect replacement = pickEffect(Math.max(0, tierOf(removed) - 1), chosen);
+        if (replacement != null && !isMatrixEffect(replacement)) {
+            RaenStatusDriver.apply(unit, replacement, remaining);
+        }
+    }
+
+    private static boolean isMatrixEffect(StatusEffect effect) {
+        return effect instanceof MatrixEffect;
+    }
     /**
      * 互斥自检：同一个单位同时挂着同族（互斥组）的两个档位属于异常状态。
      * 这里统一「保留最高档、摘掉其余」，并打一条日志方便定位是谁带进来的。
@@ -269,6 +328,8 @@ public class BuffManager {
     /** 未被选中、且不与已选效果同属一个互斥组。 */
     private static boolean isPickable(StatusEffect effect, Seq<StatusEffect> chosen) {
         if (effect == null || chosen.contains(effect, true)) return false;
+        // 矩阵功能关闭时，矩阵状态不再进入候选池（关闭前已抽取的会被 replaceMatrixStatus 换掉）
+        if (!RaenMatrix.isEnabled() && isMatrixEffect(effect)) return false;
         return !conflicts(effect, chosen);
     }
     /** 候选效果是否与已选效果同属一个互斥组，避免同族叠加。 */

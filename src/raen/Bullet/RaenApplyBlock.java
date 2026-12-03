@@ -92,6 +92,8 @@ import raen.Bullet.effect.RaenEffectZR;
  *       （都取 {@link RaenApplyBlockBuild#rangePx()}，随能量实时加减）：
  *       对进入范围的敌方子弹每秒削 {@link #weakenPerSecond} 的伤害，下限 {@link #weakenFloor}；</li>
  *   <li>只接受有物品标签定义的物品（见 {@link RaenItemTags}），其它物品一格都收不了。</li>
+ *   <li><b>矩阵网</b>：每 6 点<b>有效</b>能量（且已通电）向 {@link RaenMatrix} 提供 1 能量/秒；
+ *       断电时 {@link RaenApplyBlockBuild#effectiveEnergy()} 降到 3，因此不会供能。</li>
  * </ul>
  */
 public class RaenApplyBlock extends Block {
@@ -826,6 +828,12 @@ public class RaenApplyBlock extends Block {
         /** 当前能量（= 装载的物品<b>种类</b>数 × {@link #energyPerItem}）。 */
         private int energy = 0;
 
+        /**
+         * 矩阵网充能源的运行时状态（节点队列 / 闪电计时）。只在本方块存活期间有效，
+         * 不进存档：节点网本身由 {@link RaenMatrix} 统一读写。
+         */
+        public RaenMatrix.Source matrixSource;
+
         /** 当前能量：决定范围 / 耗电 / 主标签解锁 / 物品标签上限。 */
         public int energy() {
             return energy;
@@ -926,12 +934,27 @@ public class RaenApplyBlock extends Block {
         // ==================== 每帧 ====================
 
         @Override
+        public void onDestroyed() {
+            RaenMatrix.removeSource(this);
+            super.onDestroyed();
+        }
+
+        @Override
+        public void onRemoved() {
+            RaenMatrix.removeSource(this);
+            super.onRemoved();
+        }
+
+        @Override
         public void updateTile() {
             tickPending();
             refresh();
             refreshLiquids();
 
             int energy = effectiveEnergy();
+            // 矩阵网充能：每 6 点「有效能量」= 1 能量/秒。断电时 effectiveEnergy() 已降到 3，
+            // 所以即使装了 6 种以上物品也不会给矩阵供能。
+            RaenMatrix.charge(this, energy);
             // 0 能量也要生效：方块放下就自带追击。
             // 能量 ≥ powerStartEnergy 但断电时不 return —— effectiveEnergy() 已把这一档降级成
             // 「powerStartEnergy - 1」，继续跑那部分不耗电的功能（v160.4.02 起）。
@@ -984,6 +1007,45 @@ public class RaenApplyBlock extends Block {
                 attachItems(bullet, limit, false);
                 attachLiquid(bullet);
             });
+        }
+
+        /**
+         * 矩阵节点调用：把这发「没有任何标签」的己方子弹当作经过本领域一次。
+         * <p>
+         * 只施加一次，物品 / 液体次数按正常规则扣除；分裂碎片、临时盾、持续型子弹跳过。
+         * 调用方（{@link RaenMatrix}）只在返回 true 时扣节点 1 能量。
+         *
+         * @return true = 至少挂上了一个标签
+         */
+        public boolean applyMatrixEffect(Bullet bullet) {
+            if (bullet == null || bullet.type == null || !bullet.isAdded()) return false;
+            if (team == null || bullet.team != team) return false;
+            // 只处理「完全干净」的子弹；任何标签 / 外来 data 都跳过
+            if (RaenBulletMarks.hasAnyMark(bullet)) return false;
+            if (RaenShards.isFragSpawned(bullet.type)) return false;
+            if (bullet.type == RaenShieldBullet.type) return false;
+            if (isContinuousType(bullet.type)) return false;
+
+            refresh();
+            refreshLiquids();
+            int energy = effectiveEnergy();
+            collectActive(energy);
+            int limit = itemTagLimit(energy);
+
+            attachMains(bullet);
+            if (isInstantHitType(bullet.type)) {
+                // 与 updateTile 的瞬中弹分支保持一致：物品只走 instantSafe 白名单
+                attachItems(bullet, limit, true);
+            } else {
+                if (hasAttribute()) {
+                    RaenItemHit.writeAttributes(bullet, attr);
+                    ensureMarker(bullet);
+                    rollAttributeTags(bullet);
+                }
+                attachItems(bullet, limit, false);
+                attachLiquid(bullet);
+            }
+            return RaenBulletMarks.hasAnyMark(bullet);
         }
 
         /** 已解锁的主标签全部挂 1 层（{@code attach} 自带幂等，多帧重复调用不会叠层） */
@@ -2044,11 +2106,13 @@ public class RaenApplyBlock extends Block {
 
         /**
          * 存档版本：1 = 增加「选中的液体」；2 = 改为「必带物品」列表；3 = 必带物品改单选；
-         * 4 = 液体次数池（<b>有 bug，别用</b>）；5 = 液体次数池改成「结束符」写法
+         * 4 = 液体次数池（<b>有 bug，别用</b>）；5 = 液体次数池改成「结束符」写法；
+         * 6 = 末尾追加矩阵网节点快照（旧格式，仅兼容读取）；
+         * 7 = 矩阵快照移到 rules.tags 全局存档，方块不再写矩阵字节。
          */
         @Override
         public byte version() {
-            return 5;
+            return 7;
         }
 
         @Override
@@ -2073,6 +2137,8 @@ public class RaenApplyBlock extends Block {
                 write.s(shots);
             }
             write.s(-1); // 结束符
+            // v7 起矩阵改为 rules.tags 全局存档：没有施加领域方块时也能保存。
+            // 不要在这里再写 RaenMatrix.write，否则会与全局快照重复。
         }
 
         @Override
@@ -2121,6 +2187,11 @@ public class RaenApplyBlock extends Block {
                     Liquid liquid = liquidById(liquidId);
                     if (liquid != null && shots > 0) liquidCharges.put(liquid, shots);
                 }
+            }
+            if (revision == 6) {
+                // 旧 v6 方块存档：矩阵快照跟在液体结束符后。
+                // 即使矩阵关闭也要把字节读掉，否则后面的区块会错位。
+                RaenMatrix.read(read);
             }
         }
 

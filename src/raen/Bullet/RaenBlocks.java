@@ -60,5 +60,8 @@ public class RaenBlocks {
         // 核心自带的 0 层能量正方形领域：注册逐帧跟随 + 5 秒扫描 + 全局绘制钩子。
         // 真正的开关在 PVESettings，启动时会调用 CoreFields.setEnabled(...) 把存档值灌进来。
         RaenApplyBlock.CoreFields.register();
+        // 矩阵节点网（移植自 fz 的 NodeMatrixBlock，但不是方块）：注册战斗 / 绘制 / 换图清理钩子。
+        // 开关同样在 PVESettings，启动时用 setEnabled(...) 灌入。
+        RaenMatrix.init();
     }
 }

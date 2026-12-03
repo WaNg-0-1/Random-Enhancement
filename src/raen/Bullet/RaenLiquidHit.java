@@ -71,6 +71,8 @@ public class RaenLiquidHit extends RaenEffectBase {
     public float cyanogenShardRatio = 0.05f;
     /** 氰碎片：速度占原弹速度的比例 */
     public float cyanogenShardSpeedScale = 0.6f;
+    /** 氰碎片：追踪半径（格），0 = 不追踪 */
+    public float cyanogenShardHomingTiles = 12f;
     /** 氢：点燃的燃烧持续时间（秒），与物品「硫」一致 */
     public float burnSeconds = 5f;
 
@@ -256,6 +258,11 @@ public class RaenLiquidHit extends RaenEffectBase {
         if (shard == null) return;
         // 代数标记：碎片本身不再产碎片
         RaenBulletMarks.addBulletMark(shard, RaenShards.SHARD, 1);
+
+        // 12 格追踪：和玻璃碎片同一套（走 RaenItemHit 的追踪表，逐帧把速度方向掰向最近敌人）
+        if (cyanogenShardHomingTiles > 0f) {
+            RaenItemHit.INSTANCE.track(shard, cyanogenShardHomingTiles);
+        }
     }
 
     /**
