@@ -23,6 +23,7 @@ import raen.Bullet.effect.RaenEffectDH;
 import raen.Bullet.effect.RaenEffectJY;
 import raen.Bullet.effect.RaenEffectLS;
 import raen.Bullet.effect.RaenEffectPZ;
+import raen.Bullet.effect.RaenEffectQQ;
 import raen.Bullet.effect.RaenEffectSS;
 import raen.Bullet.effect.RaenEffectZD;
 import raen.Bullet.effect.RaenEffectZM;
@@ -45,6 +46,7 @@ public class raenMod extends Mod {
                 RaenEffectDH.INSTANCE, RaenEffectJY.INSTANCE, RaenEffectPZ.INSTANCE,
                 RaenEffectSS.INSTANCE, RaenEffectZD.INSTANCE, RaenEffectZM.INSTANCE,
                 RaenEffectZR.INSTANCE, RaenEffectLS.INSTANCE, RaenEffectZJ.INSTANCE,
+                RaenEffectQQ.INSTANCE,
                 RaenItemHit.INSTANCE,
                 // 液体标签的命中处理器：同样要在这里拉起来，否则静态块不执行 → 不会被注册 → 命中不结算
                 RaenLiquidHit.INSTANCE};
@@ -63,6 +65,7 @@ public class raenMod extends Mod {
         SharedRecoveryEffect.registerTick();
         SalvageEffect.registerEvents();
         raen.Enemy.StatusEffectCore.SelfDestructEffect.registerEvents();
+        raen.Enemy.StatusEffectCore.PartingGiftEffect.registerEvents();
         // 残影：寿命推进 / 消散回血 / 存档前清场（残影身上没有本效果，只能走全局钩子）
         raen.Enemy.StatusEffectCore.AfterimageEffect.registerHooks();
         EnemyBuildingBoost.init();
@@ -74,6 +77,7 @@ public class raenMod extends Mod {
             raen.Enemy.StatusEffectCore.WalkerEffect.clearAll();
             raen.Enemy.StatusEffectCore.DevourEffect.clearAll();
             raen.Enemy.StatusEffectCore.KineticCounterEffect.clearAll();
+            raen.Enemy.StatusEffectCore.EmberEchoEffect.clearAll();
         });
 
         // 核心数据库：换成带「标签」分类的版本（等客户端 UI 就绪后再换）
@@ -86,7 +90,7 @@ public class raenMod extends Mod {
 }
 /*
 
-git tag v160.4.14
-git push origin v160.4.14
+git tag v160.4.15
+git push origin v160.4.15
 
  */

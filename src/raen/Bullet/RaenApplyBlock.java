@@ -61,6 +61,7 @@ import mindustry.world.meta.StatUnit;
 import raen.Bullet.effect.RaenEffectDH;
 import raen.Bullet.effect.RaenEffectJY;
 import raen.Bullet.effect.RaenEffectPZ;
+import raen.Bullet.effect.RaenEffectQQ;
 import raen.Bullet.effect.RaenEffectSS;
 import raen.Bullet.effect.RaenEffectZD;
 import raen.Bullet.effect.RaenEffectZJ;
@@ -84,8 +85,8 @@ import raen.Bullet.effect.RaenEffectZR;
  * <ul>
  *   <li>范围 = {@link #baseRangeTiles} + {@link #rangePerEnergyTiles} × 能量；</li>
  *   <li>主标签按 {@link #mainLadder} 逐档解锁 —— <b>0 能量（刚放下、没装东西）就自带追击</b>，
- *       子弹经过时挂 1 层追击标签，命中照常触发追击效果；之后 2 / 4 / 6 / 8 能量依次是
- *       破绽 / 积焰 / 酸蚀 / 注入，已解锁的全部挂 1 层；</li>
+ *       子弹经过时挂 1 层追击标签，命中照常触发追击效果；之后 2 / 4 / 6 / 8 / 10 能量依次是
+ *       破绽 / 积焰 / 酸蚀 / 注入 / 窃取，已解锁的全部挂 1 层；</li>
  *   <li>物品标签数量按 {@link #itemTagCaps} 限流：1 能量每发 1 种、4 能量 2 种、7 能量 3 种；</li>
  *   <li>能量 {@link #powerStartEnergy} 起耗电；</li>
  *   <li>能量 {@link #weakenStartEnergy} 起，<b>范围与挂标签范围完全相同</b>
@@ -198,7 +199,7 @@ public class RaenApplyBlock extends Block {
     /**
      * 主效果阶梯：能量达到 {@link MainTag#energy} 就解锁对应主标签，0 = 刚放下就有。
      * <p>
-     * 默认：0 →追击，2 →破绽，4 →积焰，6 →酸蚀，8 →注入。
+     * 默认：0 →追击，2 →破绽，4 →积焰，6 →酸蚀，8 →注入，10 →窃取。
      * 中毒 / 转命 / 连锁不在这里，它们由物品标签提供（放射性 / 布 / 合金）。
      * 已解锁的主标签<b>全部挂 1 层</b>（命中时各施加 1 层）。
      */
@@ -207,7 +208,8 @@ public class RaenApplyBlock extends Block {
             new MainTag(2, RaenEffectPZ.INSTANCE),
             new MainTag(4, RaenEffectJY.INSTANCE),
             new MainTag(6, RaenEffectSS.INSTANCE),
-            new MainTag(8, RaenEffectZR.INSTANCE));
+            new MainTag(8, RaenEffectZR.INSTANCE),
+            new MainTag(10, RaenEffectQQ.INSTANCE));
 
     /**
      * 物品标签数量上限阶梯：能量达到 {@link ItemTagCap#energy} 后，
@@ -1512,7 +1514,7 @@ public class RaenApplyBlock extends Block {
 
         /**
          * 按阶梯收集本帧生效的主标签：
-         * 0 能量→追击、2 能量→破绽、4 能量→积焰、6 能量→酸蚀、8 能量→注入（见 {@link #mainLadder}）。
+         * 0 能量→追击、2 能量→破绽、4 能量→积焰、6 能量→酸蚀、8 能量→注入、10 能量→窃取（见 {@link #mainLadder}）。
          * 之后再按 {@link #randomUnlockTypes} 决定要不要再补一条随机主标签。
          */
         private void collectActive(int energy) {

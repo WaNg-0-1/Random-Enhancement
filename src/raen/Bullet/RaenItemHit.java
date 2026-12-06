@@ -21,6 +21,7 @@ import mindustry.gen.Bullet;
 import mindustry.gen.Groups;
 import mindustry.gen.Healthc;
 import mindustry.gen.Unit;
+import raen.Enemy.StatusEffectCore.KineticBulletType;
 import mindustry.type.StatusEffect;
 import mindustry.world.Tile;
 import mindustry.Vars;
@@ -100,6 +101,21 @@ public class RaenItemHit extends RaenEffectBase {
     // ==================== 物品行为调参 ====================
     /** 钍：穿甲比例（额外造成 敌方护甲值 × 该比例 的伤害，等效无视这么多护甲） */
     public float thoriumArmorPierce = 0.3f;
+
+    /** 碳化物：额外伤害 = 敌方护甲 × 该比例（0.75 = 75%） */
+    public float carbideArmorRatio = 0.75f;
+    /** 碳化物：动能导弹数量区间（每次命中 1 枚） */
+    public int carbideMissileMin = 1, carbideMissileMax = 1;
+    /** 碳化物：导弹生成圆环的半径区间（格，以命中目标为中心） */
+    public float carbideRingMinTiles = 15f, carbideRingMaxTiles = 25f;
+    /** 碳化物：单枚导弹的伤害 = 子弹伤害 × 该比例区间（1%~9%） */
+    public float carbideMissileDamageMin = 0.01f, carbideMissileDamageMax = 0.09f;
+    /** 碳化物：导弹伤害倍率区间（1~2.5 倍） */
+    public float carbideMissileMinMultiplier = 1f, carbideMissileMaxMultiplier = 2.5f;
+    /** 碳化物：导弹射程 / 追踪半径（格） */
+    public float carbideMissileRangeTiles = 35f, carbideMissileHomingTiles = 35f;
+    /** 碳化物：导弹初速 / 寿命（tick）/ drag（必须为负，越负越偏后期爆发） */
+    public float carbideMissileSpeed = 1f, carbideMissileLifetime = 120f, carbideMissileDrag = -0.006f;
 
     /** 钛 / 钨：击退量 = 子弹伤害 × 该比例（直接作为冲量，即速度增量） */
     public float knockbackDamageRatio = 0.1f;
@@ -295,7 +311,7 @@ public class RaenItemHit extends RaenEffectBase {
         if (RaenItemTags.has(mask, Items.scrap)) scrapHit();
         if (RaenItemTags.has(mask, Items.thorium)) armorPierceHit();
         if (RaenItemTags.has(mask, Items.oxide)) oxideHit();
-        if (RaenItemTags.has(mask, Items.carbide)) carbideHit();
+        if (RaenItemTags.has(mask, Items.carbide)) carbideHit(damage);
     }
 
     // ==================== 四属性载体（方块写、命中读） ====================
@@ -654,10 +670,50 @@ public class RaenItemHit extends RaenEffectBase {
         ctxTarget.damage(armor * thoriumArmorPierce);
     }
 
-    /** 碳化物：额外造成一次等于敌方护甲的伤害 */
-    private void carbideHit() {
+    /**
+     * 碳化物：额外造成「敌方护甲 × 75%」的伤害，并在目标周围 15~25 格的圆环上生成 1 枚动能导弹。
+     * <p>
+     * 导弹参数：每次命中 1 枚，伤害 = 子弹伤害 × 1%~9%，倍率 1~2.5（飞得越久越高），射程与追踪半径都是 35 格，
+     * 并且<b>无视护甲</b>（{@code pierceArmor}）。
+     * <p>
+     * ⚠ 每枚导弹都要 new 一个 {@link KineticBulletType}：它的 {@code update()} 每帧用
+     * {@code type.damage} 重算 {@code b.damage}，共享同一个类型对象会让后发的导弹改掉先发的伤害。
+     */
+    private void carbideHit(float damage) {
         float armor = armorOf(ctxTarget);
-        if (armor > 0f) ctxTarget.damage(armor);
+        if (armor > 0f) ctxTarget.damage(armor * carbideArmorRatio);
+
+        int count = Mathf.random(carbideMissileMin, carbideMissileMax);
+        if (count <= 0) return;
+
+        final float cx = ctxTarget.x(), cy = ctxTarget.y();
+        float offset = Mathf.random(360f);
+        float step = 360f / count;
+
+        for (int i = 0; i < count; i++) {
+            float angle = offset + step * i;
+            float dist = Mathf.random(carbideRingMinTiles, carbideRingMaxTiles) * 8f;
+            float x = cx + Angles.trnsx(angle, dist);
+            float y = cy + Angles.trnsy(angle, dist);
+
+            // 出生方向朝目标中心，之后交给追踪去锁最近的敌人
+            float face = Angles.angle(x, y, cx, cy);
+
+            KineticBulletType missile = new KineticBulletType(
+                    damage * Mathf.random(carbideMissileDamageMin, carbideMissileDamageMax),
+                    carbideMissileMaxMultiplier,
+                    carbideMissileSpeed,
+                    carbideMissileRangeTiles,
+                    carbideMissileLifetime,
+                    carbideMissileDrag);
+            missile.minDamageMultiplier = carbideMissileMinMultiplier;
+            missile.homingRange = carbideMissileHomingTiles * 8f;
+            missile.pierceArmor = true;          // ★ 无视护甲
+
+            Bullet m = missile.create(null, ctxTeam, x, y, face);
+            // 生成的导弹不再被领域挂标签：否则「导弹命中 → 又生导弹」会滚雪球（同碎片规则）
+            if (m != null) RaenBulletMarks.addBulletMark(m, RaenShards.NO_TAG, 1);
+        }
     }
 
     // ==================== 追踪 ====================

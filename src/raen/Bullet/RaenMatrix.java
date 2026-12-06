@@ -23,6 +23,7 @@ import mindustry.game.Team;
 import mindustry.gen.Building;
 import mindustry.gen.Bullet;
 import mindustry.gen.Groups;
+import mindustry.gen.Healthc;
 import mindustry.gen.Unit;
 import mindustry.graphics.Drawf;
 import mindustry.graphics.Layer;
@@ -663,7 +664,8 @@ public final class RaenMatrix {
         float maxE = cfg.maxEnergy;
         for (Node n : nodes.values()) {
             float total = n.total();
-            boolean bodyVisible = total >= minDraw || n.active;
+            boolean bodyVisible = total >= minDraw
+                    || (n.active && total >= cfg.actionEnergyFloor());
             if (!bodyVisible && !n.hasFx()) continue;
 
             if (bodyVisible) {
@@ -743,6 +745,10 @@ public final class RaenMatrix {
         float retarget;
         Unit targetUnit;
         Building targetBuild;
+        /** 攻击的百分比伤害按「每秒开始时的生命」结算，避免每 tick 读当前生命导致总伤害衰减。 */
+        Healthc attackBaseTarget;
+        float attackBaseHealth;
+        float attackBaseTimer;
         float beamStrength;
         float beamX, beamY;
         float hitX, hitY, hitT;
@@ -993,6 +999,14 @@ public final class RaenMatrix {
 
                 float attackCost = cfg.energyPerSecond * sec;
 
+                // 百分比伤害按「本秒开始时」的生命快照结算；若期间换目标则重新快照。
+                Healthc attackTarget = st.targetUnit != null ? st.targetUnit : st.targetBuild;
+                if (attackTarget != st.attackBaseTarget) {
+                    st.attackBaseTarget = attackTarget;
+                    st.attackBaseTimer = 0f;
+                    st.attackBaseHealth = attackTarget == null ? 0f : attackTarget.health();
+                }
+
                 st.retarget = Math.max(0f, st.retarget - sec);
                 if (st.targetUnit == null && st.targetBuild == null && st.retarget <= 0f
                         && st.energy >= attackCost) {
@@ -1003,16 +1017,26 @@ public final class RaenMatrix {
                 boolean firing = false;
                 if ((st.targetUnit != null || st.targetBuild != null) && st.energy >= attackCost) {
                     spend(team, attackCost);
+                    float tickDamage = (cfg.damagePerSecond + st.attackBaseHealth * cfg.percentPerSecond) * sec;
                     if (st.targetUnit != null) {
-                        st.targetUnit.damage((cfg.damagePerSecond + st.targetUnit.health() * cfg.percentPerSecond) * sec);
+                        st.targetUnit.damage(tickDamage);
                         st.beamX = st.targetUnit.x();
                         st.beamY = st.targetUnit.y();
                     } else {
-                        st.targetBuild.damage(team, (cfg.damagePerSecond + st.targetBuild.health() * cfg.percentPerSecond) * sec);
+                        st.targetBuild.damage(team, tickDamage);
                         st.beamX = st.targetBuild.x;
                         st.beamY = st.targetBuild.y;
                     }
+                    st.attackBaseTimer += sec;
+                    if (st.attackBaseTimer >= 1f) {
+                        st.attackBaseTimer -= 1f;
+                        st.attackBaseHealth = st.attackBaseTarget == null ? 0f : st.attackBaseTarget.health();
+                    }
                     firing = true;
+                }
+                if (!firing) {
+                    st.attackBaseTarget = null;
+                    st.attackBaseTimer = 0f;
                 }
                 st.beamStrength = Mathf.lerpDelta(st.beamStrength, firing ? 1f : 0f, 0.1f);
                 if (st.hitT > 0f) st.hitT = Math.max(0f, st.hitT - sec);

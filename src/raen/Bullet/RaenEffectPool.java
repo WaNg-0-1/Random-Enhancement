@@ -5,6 +5,7 @@ import raen.Bullet.effect.RaenEffectDH;
 import raen.Bullet.effect.RaenEffectJY;
 import raen.Bullet.effect.RaenEffectLS;
 import raen.Bullet.effect.RaenEffectPZ;
+import raen.Bullet.effect.RaenEffectQQ;
 import raen.Bullet.effect.RaenEffectSS;
 import raen.Bullet.effect.RaenEffectZD;
 import raen.Bullet.effect.RaenEffectZJ;
@@ -45,6 +46,7 @@ public class RaenEffectPool {
         put(RaenEffectJY.INSTANCE);   // 积焰
         put(RaenEffectLS.INSTANCE);   // 连锁
         put(RaenEffectPZ.INSTANCE);   // 破绽
+        put(RaenEffectQQ.INSTANCE);   // 窃取
         put(RaenEffectSS.INSTANCE);   // 酸蚀
         put(RaenEffectZD.INSTANCE);   // 中毒
         put(RaenEffectZJ.INSTANCE);   // 追击
