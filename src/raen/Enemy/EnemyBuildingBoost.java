@@ -42,9 +42,12 @@ public class EnemyBuildingBoost {
     /** 当前难度对应的倍率；关闭时为 1（即地图原始值）。 */
     public static float multiplier() {
         switch (PVESettings.getDifficulty()) {
-            case PVESettings.EASY: return 1.25f;
-            case PVESettings.HARD: return 1.75f;
-            default:               return 1f;
+            case PVESettings.EASY:      return 1.25f;
+            case PVESettings.HARD:      return 1.75f;
+            // 新难度只规定了敌方单位基础倍率，建筑沿用困难档，避免切到噩梦后反而变弱。
+            case PVESettings.NIGHTMARE:
+            case PVESettings.HELL:      return 1.75f;
+            default:                    return 1f;
         }
     }
 

@@ -20,7 +20,9 @@ import raen.Bullet.RaenEffectPool;
 import raen.Bullet.RaenItemHit;
 import raen.Bullet.RaenLiquidHit;
 import raen.Bullet.effect.RaenEffectDH;
+import raen.Bullet.effect.RaenEffectJB;
 import raen.Bullet.effect.RaenEffectJY;
+import raen.Bullet.effect.RaenEffectLY;
 import raen.Bullet.effect.RaenEffectLS;
 import raen.Bullet.effect.RaenEffectPZ;
 import raen.Bullet.effect.RaenEffectQQ;
@@ -47,6 +49,7 @@ public class raenMod extends Mod {
                 RaenEffectSS.INSTANCE, RaenEffectZD.INSTANCE, RaenEffectZM.INSTANCE,
                 RaenEffectZR.INSTANCE, RaenEffectLS.INSTANCE, RaenEffectZJ.INSTANCE,
                 RaenEffectQQ.INSTANCE,
+                RaenEffectJB.INSTANCE, RaenEffectLY.INSTANCE,
                 RaenItemHit.INSTANCE,
                 // 液体标签的命中处理器：同样要在这里拉起来，否则静态块不执行 → 不会被注册 → 命中不结算
                 RaenLiquidHit.INSTANCE};
@@ -56,10 +59,13 @@ public class raenMod extends Mod {
         // 建立「随机抽取白名单」：只有写进 RaenEffectPool.init() 的效果才会被光环 / 标印抽到。
         // 放在这里是为了启动期就把所有标签效果拉起来，缺登记能在日志里立刻看到。
         RaenEffectPool.init();
+        // 放电性的「能量点」：全局 tick + 绘制（10 秒后向最近的另一个能量点放电）
+        raen.Bullet.RaenEnergyNode.init();
         PVESettings.init();
         // 影子状态驱动：必须在 BuffManager 挂事件之前初始化，否则单位生成时抽到的强化会漏掉。
         raen.Enemy.RaenStatusDriver.init();
         BuffManager.init();
+        raen.Enemy.EnemyUnitBoost.init();
         WingmanCleanup.init();
         TeamHealthEffect.registerTick();
         SharedRecoveryEffect.registerTick();
@@ -78,6 +84,9 @@ public class raenMod extends Mod {
             raen.Enemy.StatusEffectCore.DevourEffect.clearAll();
             raen.Enemy.StatusEffectCore.KineticCounterEffect.clearAll();
             raen.Enemy.StatusEffectCore.EmberEchoEffect.clearAll();
+            raen.Enemy.StatusEffectCore.RewindEffect.clearAll();
+            raen.Enemy.StatusEffectCore.OffenseFighterEffect.clearAll();
+            raen.Enemy.StatusEffectCore.WarNurtureEffect.clearAll();
         });
 
         // 核心数据库：换成带「标签」分类的版本（等客户端 UI 就绪后再换）
@@ -90,7 +99,7 @@ public class raenMod extends Mod {
 }
 /*
 
-git tag v160.4.15
-git push origin v160.4.15
+git tag v160.4.16
+git push origin v160.4.16
 
  */

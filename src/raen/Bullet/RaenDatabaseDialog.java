@@ -6,6 +6,7 @@ import arc.struct.Seq;
 import mindustry.gen.Icon;
 import mindustry.ui.dialogs.BaseDialog;
 import mindustry.ui.dialogs.DatabaseDialog;
+import raen.Bullet.effect.RaenEffectLY;
 
 /**
  * 核心数据库的扩展：在原有分类之外追加一个「标签」入口。
@@ -83,14 +84,20 @@ public class RaenDatabaseDialog extends DatabaseDialog {
             attrEntry(pane, "raen.tag.attr.explosive.name", COLOR_EXPLODE,
                     Core.bundle.format("raen.attr.explode",
                             fmt(hit.explodeRadiusPerPoint), fmt(hit.explodeFlatPerPoint),
-                            fmt(hit.explodePercentPerPoint * 100f)));
+                            fmt(hit.explodePercentPerPoint * 100f)) + "\n" +
+                    // 同一属性触发时的第二种结果（给目标叠 1 层聚爆），和放电/放射那两行并列
+                    Core.bundle.format("raen.attr.burst", fmt(hit.burstTagShare * 100f)));
             attrEntry(pane, "raen.tag.attr.flammable.name", COLOR_FLAMMABLE,
-                    Core.bundle.format("raen.attr.ignite",
-                            fmt(hit.igniteRadiusPerPoint), fmt(hit.igniteSeconds)));
+                    // 燃烧性在挂标签那一刻转成「燎原」，命中时不再单独点燃
+                    Core.bundle.format("raen.attr.blaze", fmt(RaenEffectLY.INSTANCE.tagCPerStack * 100f)));
             attrEntry(pane, "raen.tag.attr.radioactive.name", COLOR_RADIOACTIVE,
                     Core.bundle.get("raen.attr.radioactive"));
             attrEntry(pane, "raen.tag.attr.conductive.name", COLOR_CONDUCTIVE,
-                    Core.bundle.format("raen.attr.charge", fmt(hit.chargeTagChance)));
+                    Core.bundle.format("raen.attr.charge", fmt(hit.chargeTagChance)) + "\n" +
+                    Core.bundle.format("raen.attr.spark",
+                            fmt(hit.energyNodeChanceDivisor), fmt(hit.energyNodeRadiusTiles),
+                            fmt(RaenEnergyNode.lifeSeconds), fmt(RaenEnergyNode.damagePerD),
+                            fmt(RaenEnergyNode.chainDelay)));
 
             // ⑤ 矩阵网
             //    ⚠ 这里的数值与 RaenMatrix / MatrixEffect / bundle 文案需要同步；改参数时一起改。

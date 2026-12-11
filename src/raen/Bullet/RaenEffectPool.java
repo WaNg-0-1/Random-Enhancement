@@ -2,7 +2,9 @@ package raen.Bullet;
 
 import arc.struct.Seq;
 import raen.Bullet.effect.RaenEffectDH;
+import raen.Bullet.effect.RaenEffectJB;
 import raen.Bullet.effect.RaenEffectJY;
+import raen.Bullet.effect.RaenEffectLY;
 import raen.Bullet.effect.RaenEffectLS;
 import raen.Bullet.effect.RaenEffectPZ;
 import raen.Bullet.effect.RaenEffectQQ;
@@ -52,6 +54,8 @@ public class RaenEffectPool {
         put(RaenEffectZJ.INSTANCE);   // 追击
         put(RaenEffectZM.INSTANCE);   // 转命
         put(RaenEffectZR.INSTANCE);   // 注入
+        put(RaenEffectJB.INSTANCE);   // 聚爆（由爆炸性属性提供，randomExclude 里排除了随机主标签）
+        put(RaenEffectLY.INSTANCE);   // 燎原（由燃烧性属性提供，同样排除随机主标签）
     }
 
     /** 追加一个效果到池子（运行时登记用，例如其它子模块想参与随机） */

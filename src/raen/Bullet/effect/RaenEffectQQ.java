@@ -19,7 +19,10 @@ import static raen.Bullet.RaenEffectText.num;
  * 效果 —— 窃取（QieQu）
  * <p>
  * 命中目标时叠 1 层（上限 5 层）；之后<b>每 1.25 秒消耗 1 层并结算一次</b>：
- * 把「目标附近」属于目标那一方的子弹，直接改成<b>施加方</b>的队伍 —— 也就是把对方的弹幕偷过来打他自己。
+ * 在目标原地开一个<b>持续 0.2 秒（{@link #activeTime} = 12 tick）的窃取力场</b>，
+ * 期间进入范围的敌方子弹会被改成<b>施加方</b>的队伍 —— 也就是把对方的弹幕偷过来打他自己。
+ * （一次结算只在当帧扫一遍的话，飞行中的子弹很容易正好卡在两帧之间漏掉；开成 0.2 秒的窗口后，
+ * 这一点时间里穿过范围的子弹都会被卷进来。）
  * <p>
  * 结算半径（世界单位）= {@code 目标碰撞体积 × hitSizeMul + 层数 × tilesPerStack 格}：
  * <ul>
@@ -62,8 +65,8 @@ public class RaenEffectQQ extends RaenEffectBase {
     public float tilesPerStack = 0.5f;
     /** 层数文字缩放（和其它效果保持一致，不挡视线） */
     public float textScale = 0.25f;
-    /** 结算扩散圈的存活时间（秒） */
-    public float pulseLife = 0.35f;
+    /** 每次结算开出的「窃取力场」持续时间（tick）：12 = 0.2 秒 */
+    public float activeTime = 12f;
     /** 主题色（淡紫） */
     public Color color = Color.valueOf("C8A2FF");
 
@@ -74,12 +77,13 @@ public class RaenEffectQQ extends RaenEffectBase {
     private final ObjectMap<Healthc, Team> teams = new ObjectMap<>();
     /** 复用：本次要结算的目标，避免每次 new */
     private final Seq<Healthc> snapshot = new Seq<>();
-    /** 结算时的扩散圈，纯视觉 */
-    private final Seq<Pulse> pulses = new Seq<>();
+    /** 正在生效的窃取力场：持续时间结束后才移出 */
+    private final Seq<Field> fields = new Seq<>();
 
-    /** 一次结算的扩散圈 */
-    private static class Pulse {
+    /** 一次结算开出的力场：在 {@link RaenEffectQQ#activeTime} 内持续把进入范围的敌方子弹改成施加方 */
+    private static class Field {
         float x, y, radius, life;
+        Team stealTeam, victimTeam;
     }
 
     public RaenEffectQQ() {
@@ -125,18 +129,23 @@ public class RaenEffectQQ extends RaenEffectBase {
 
     @Override
     public void onTick(float delta) {
-        // ★ 扩散圈要先走，否则没有层数时（下面的提前 return）动画会卡住
-        tickPulses(delta);
-
+        // ① 到点就结算（会开出新的力场）
         if (layers.size == 0) {
             timer = 0f;
-            return;
+        } else {
+            timer += delta;
+            if (timer >= interval) {
+                timer = 0f;
+                settle();
+            }
         }
 
-        timer += delta;
-        if (timer < interval) return;
-        timer = 0f;
+        // ② 力场推进：即使层数已经清空，已经开出来的力场也要走完剩下的 0.2 秒
+        tickFields(delta);
+    }
 
+    /** 结算一次：每个带层数的目标消耗 1 层，并在原地开一个力场 */
+    private void settle() {
         // ★ 先快照：结算过程中可能有人死亡、有人被重新叠层
         snapshot.clear();
         for (ObjectMap.Entry<Healthc, Integer> entry : layers) {
@@ -161,9 +170,7 @@ public class RaenEffectQQ extends RaenEffectBase {
             }
 
             // 半径按「消耗前」的层数算：叠满 5 层时第一次结算就是最大范围
-            float radius = stealRadius(target, stacks);
-            int stolen = convertBullets(target, stealTeam, radius);
-            if (stolen > 0) addPulse(target.x(), target.y(), radius);
+            addField(target.x(), target.y(), stealRadius(target, stacks), stealTeam, teamOf(target));
 
             // 消耗 1 层（最后一层用完就整体清掉，连同 teams 记录）
             if (stacks <= 1) clearLayer(target);
@@ -183,52 +190,61 @@ public class RaenEffectQQ extends RaenEffectBase {
     }
 
     /**
-     * 把半径内「属于目标那一方」的子弹改成 {@code stealTeam}。
+     * 开一个窃取力场。半径、双方队伍都在开出来的瞬间锁定，
+     * 之后 {@link #activeTime} 个 tick 内持续生效（层数再变、目标再移动都不影响这个力场）。
+     */
+    private void addField(float x, float y, float radius, Team stealTeam, Team victimTeam) {
+        if (stealTeam == null || victimTeam == null || victimTeam == stealTeam || radius <= 0f) return;
+
+        Field field = new Field();
+        field.x = x;
+        field.y = y;
+        field.radius = radius;
+        field.stealTeam = stealTeam;
+        field.victimTeam = victimTeam;
+        field.life = activeTime;
+        fields.add(field);
+    }
+
+    /** 力场推进：每个 tick 扫一次范围（已经偷过来的子弹队伍变了，天然不会被重复算） */
+    private void tickFields(float delta) {
+        if (fields.size == 0) return;
+
+        for (int i = fields.size - 1; i >= 0; i--) {
+            Field field = fields.get(i);
+            // 先转换再倒计时：life 从 12 起步，正好覆盖 12 个 tick
+            convertInField(field);
+            field.life -= delta;
+            if (field.life <= 0f) fields.remove(i);
+        }
+    }
+
+    /**
+     * 把力场范围内「属于目标那一方」的子弹改成 {@code stealTeam}。
      * <p>
      * 只动 {@code bullet.team}：Mindustry 的命中判定（{@code BulletCollision}）与导弹类
      * 的寻敌（{@code Units.closestEnemy(b.team, ...)}）读的都是它，改完子弹立刻反过来打原主。
      *
-     * @return 实际转换的子弹数
+     * @return 本次实际转换的子弹数
      */
-    private int convertBullets(Healthc target, Team stealTeam, float radius) {
-        if (target == null || stealTeam == null || radius <= 0f) return 0;
+    private int convertInField(Field field) {
+        if (field == null || field.radius <= 0f) return 0;
 
-        final Team victim = teamOf(target);
-        if (victim == null || victim == stealTeam) return 0;
-
-        final float x = target.x(), y = target.y();
-        final float r2 = radius * radius;
+        final float r2 = field.radius * field.radius;
         final int[] count = {0};
 
-        Groups.bullet.intersect(x - radius, y - radius, radius * 2f, radius * 2f, bullet -> {
-            if (bullet == null || bullet.team != victim) return;
-            if (bullet.dst2(x, y) > r2) return;
-            bullet.team = stealTeam;
-            count[0]++;
-        });
+        Groups.bullet.intersect(field.x - field.radius, field.y - field.radius,
+                field.radius * 2f, field.radius * 2f, bullet -> {
+                    if (bullet == null || bullet.team != field.victimTeam) return;
+                    if (bullet.dst2(field.x, field.y) > r2) return;
+                    bullet.team = field.stealTeam;
+                    count[0]++;
+                });
 
         return count[0];
     }
 
     // ==================== 视觉 ====================
-
-    private void addPulse(float x, float y, float radius) {
-        Pulse pulse = new Pulse();
-        pulse.x = x;
-        pulse.y = y;
-        pulse.radius = radius;
-        pulse.life = pulseLife;
-        pulses.add(pulse);
-    }
-
-    private void tickPulses(float delta) {
-        if (pulses.size == 0) return;
-        for (int i = pulses.size - 1; i >= 0; i--) {
-            Pulse pulse = pulses.get(i);
-            pulse.life -= delta / 60f;      // delta 是 tick，pulseLife 是秒
-            if (pulse.life <= 0f) pulses.remove(i);
-        }
-    }
 
     @Override
     public void onDraw() {
@@ -245,15 +261,15 @@ public class RaenEffectQQ extends RaenEffectBase {
             }
         }
 
-        // 结算扩散圈：从 35% 半径扩到 100%，同时淡出
-        if (pulses.size > 0) {
+        // 力场圈：从 35% 半径扩到 100%，同时淡出（画的就是真实生效范围）
+        if (fields.size > 0) {
             Draw.z(Layer.effect);
             Lines.stroke(2f);
-            for (int i = 0; i < pulses.size; i++) {
-                Pulse pulse = pulses.get(i);
-                float progress = 1f - pulse.life / Math.max(pulseLife, 0.001f);   // 0 → 1
+            for (int i = 0; i < fields.size; i++) {
+                Field field = fields.get(i);
+                float progress = 1f - field.life / Math.max(activeTime, 1f);   // 0 → 1
                 Draw.color(color.r, color.g, color.b, (1f - progress) * 0.8f);
-                Lines.circle(pulse.x, pulse.y, pulse.radius * (0.35f + 0.65f * progress));
+                Lines.circle(field.x, field.y, field.radius * (0.35f + 0.65f * progress));
             }
             Draw.reset();
         }
@@ -272,7 +288,7 @@ public class RaenEffectQQ extends RaenEffectBase {
         timer = 0f;
         teams.clear();
         snapshot.clear();
-        pulses.clear();
+        fields.clear();
     }
 
     // ==================== 详情页文本 ====================
@@ -282,7 +298,7 @@ public class RaenEffectQQ extends RaenEffectBase {
                 Core.bundle.format("raen.tag.qq.l1", maxStacks) + "\n" +
                 Core.bundle.format("raen.tag.qq.l2", num(interval / 60f)) + "\n" +
                 "  · " + Core.bundle.format("raen.tag.qq.l3",
-                num(hitSizeMul), num(tilesPerStack)) + "\n" +
+                num(hitSizeMul), num(tilesPerStack), num(activeTime / 60f)) + "\n" +
                 "  · " + Core.bundle.format("raen.tag.qq.l4", maxStacks,
                 num(2f * hitSizeMul + maxStacks * tilesPerStack)) + "\n" +
                 Core.bundle.get("raen.tag.qq.l5");

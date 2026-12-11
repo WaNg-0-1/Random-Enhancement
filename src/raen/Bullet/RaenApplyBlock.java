@@ -59,7 +59,9 @@ import mindustry.world.meta.Env;
 import mindustry.world.meta.Stat;
 import mindustry.world.meta.StatUnit;
 import raen.Bullet.effect.RaenEffectDH;
+import raen.Bullet.effect.RaenEffectJB;
 import raen.Bullet.effect.RaenEffectJY;
+import raen.Bullet.effect.RaenEffectLY;
 import raen.Bullet.effect.RaenEffectPZ;
 import raen.Bullet.effect.RaenEffectQQ;
 import raen.Bullet.effect.RaenEffectSS;
@@ -264,9 +266,10 @@ public class RaenApplyBlock extends Block {
 
     /**
      * 随机主标签池里排除掉的标签：中毒（{@code raensdPoison}）、转命（{@code raenZm}）、
-     * 连锁（{@code raenlsChain}）都已经改为物品标签，不再作为主标签随机发放。
+     * 连锁（{@code raenlsChain}）、聚爆（{@code raenjbBurst}）、燎原（{@code raenlyWildfire}）都已经改为物品 / 属性标签，
+     * 不再作为主标签随机发放。
      */
-    public Seq<String> randomExclude = Seq.with("raensdPoison", "raenZm", "raenlsChain");
+    public Seq<String> randomExclude = Seq.with("raensdPoison", "raenZm", "raenlsChain", "raenjbBurst", "raenlyWildfire");
 
     /** 一条主效果解锁规则 */
     public static class MainTag {
@@ -756,10 +759,18 @@ public class RaenApplyBlock extends Block {
         builder.append("  · ").append(Core.bundle.format("raen.attr.explode",
                 fmt(hit.explodeRadiusPerPoint), fmt(hit.explodeFlatPerPoint),
                 fmt(hit.explodePercentPerPoint * 100f))).append('\n');
-        builder.append("  · ").append(Core.bundle.format("raen.attr.ignite",
-                fmt(hit.igniteRadiusPerPoint), fmt(hit.igniteSeconds))).append('\n');
-        builder.append("  · ").append(Core.bundle.get("raen.attr.radioactive")).append('\n');
-        builder.append("  · ").append(Core.bundle.format("raen.attr.charge", fmt(hit.chargeTagChance))).append('\n');
+        // 爆炸性触发后二选一（范围伤害 / 聚爆）——和放电 / 放射那两行并列，
+        // 漏了这条方块详情就会只写命中爆炸，看不到聚爆的来源
+        builder.append("  · ").append(Core.bundle.format("raen.attr.burst",
+                fmt(hit.burstTagShare * 100f))).append("[]\n");
+        builder.append("  · ").append(Core.bundle.format("raen.attr.blaze",
+                fmt(RaenEffectLY.INSTANCE.tagCPerStack * 100f))).append("[]\n");
+        builder.append("  · ").append(Core.bundle.get("raen.attr.radioactive")).append("[]\n");
+        builder.append("  · ").append(Core.bundle.format("raen.attr.charge", fmt(hit.chargeTagChance))).append("[]\n");
+        builder.append("  · ").append(Core.bundle.format("raen.attr.spark",
+                fmt(hit.energyNodeChanceDivisor), fmt(hit.energyNodeRadiusTiles),
+                fmt(RaenEnergyNode.lifeSeconds), fmt(RaenEnergyNode.damagePerD),
+                fmt(RaenEnergyNode.chainDelay))).append("[]\n");
         builder.append(Core.bundle.get("raen.block.stats.itemsHeader")).append('\n');
         builder.append(RaenItemTags.describeAll()).append("[]");
         builder.append('\n');
@@ -1004,6 +1015,7 @@ public class RaenApplyBlock extends Block {
                     RaenItemHit.writeAttributes(bullet, attr);
                     ensureMarker(bullet);
                     rollAttributeTags(bullet);
+                    rollExplosiveBurst(bullet);
                 }
 
                 attachItems(bullet, limit, false);
@@ -1043,6 +1055,7 @@ public class RaenApplyBlock extends Block {
                     RaenItemHit.writeAttributes(bullet, attr);
                     ensureMarker(bullet);
                     rollAttributeTags(bullet);
+                    rollExplosiveBurst(bullet);
                 }
                 attachItems(bullet, limit, false);
                 attachLiquid(bullet);
@@ -1068,10 +1081,15 @@ public class RaenApplyBlock extends Block {
          * 四属性里「挂标签」的两种，在这里一次性判定：
          * <ul>
          *   <li>放电性 D → 1.25D 概率给子弹挂 1 层「电荷」标签（电荷按这发子弹的全伤害结算）；</li>
+         *   <li>燃烧性 C → <b>每满 200% 挂 1 层「燎原」，余数按概率再补 1 层</b>，
+         *       同时把这处方块的燃烧性记在子弹上（命中时按它算引爆半径 / 燃烧时长）；</li>
          *   <li>放射性 F → <b>每满 100% 必定挂 1 层毒，余数按概率再补 1 层</b>：
          *       60% → 60% 概率 1 层；100% → 1 层；120% → 1 层 + 20% 再 1 层；
          *       200% → 2 层；250% → 2 层 + 50% 再 1 层。</li>
          * </ul>
+         * 爆炸性 B 不在这里：它要按「范围伤害 / 聚爆标签」二选一抽签，见
+         * {@link #rollExplosiveBurst(Bullet)}。
+         * <p>
          * 每发子弹对本方块<b>只判定一次</b>（用位置标记 {@code raenRoll<pos>} 去重），
          * 否则子弹在领域里多待几帧就会把概率刷成必然触发。
          */
@@ -1079,7 +1097,8 @@ public class RaenApplyBlock extends Block {
             // 倍率统一放在 RaenItemHit 上，详情文案与判定共用一份数据
             float chargeChance = attr[3] * RaenItemHit.INSTANCE.chargeTagChance;
             float poison = attr[2] * RaenItemHit.INSTANCE.poisonTagChance;
-            if (chargeChance <= 0f && poison <= 0f) return;
+            float burn = attr[1] / Math.max(0.0001f, RaenEffectLY.INSTANCE.tagCPerStack);
+            if (chargeChance <= 0f && poison <= 0f && burn <= 0f) return;
 
             if (rollMark == null) {
                 rollMark = "raenRoll" + (tile == null ? 0 : tile.pos());
@@ -1092,6 +1111,21 @@ public class RaenApplyBlock extends Block {
                 RaenEffectDH.INSTANCE.attach(bullet, 1);
             }
 
+            // 燃烧：满 200% 定量给层，余数按概率补 1 层；同时记录本方块燃烧性
+            if (burn > 0f) {
+                int stacks = (int) burn;
+                float rest = burn - stacks;
+                if (rest > 0f && Mathf.chance(rest)) stacks++;
+                if (stacks > 0) {
+                    int current = RaenBulletMarks.getBulletMark(bullet, RaenEffectLY.ID);
+                    if (stacks > current) RaenEffectBase.markBullet(bullet, RaenEffectLY.ID, stacks);
+
+                    int encoded = Math.round(attr[1] * RaenItemHit.ATTR_SCALE);
+                    int cCurrent = RaenBulletMarks.getBulletMark(bullet, RaenEffectLY.C_MARK);
+                    if (encoded > cCurrent) RaenEffectBase.markBullet(bullet, RaenEffectLY.C_MARK, encoded);
+                }
+            }
+
             // 放射：满 100% 定量给层，余数按概率补 1 层
             if (poison > 0f) {
                 int stacks = (int) poison;
@@ -1102,6 +1136,33 @@ public class RaenApplyBlock extends Block {
                     int current = RaenBulletMarks.getBulletMark(bullet, RaenEffectZD.ID);
                     if (stacks > current) RaenEffectBase.markBullet(bullet, RaenEffectZD.ID, stacks);
                 }
+            }
+        }
+
+        /**
+         * 爆炸性 B 的抽签（<b>子弹经过领域时</b>抽，命中时不再掷骰）：
+         * <ul>
+         *   <li>先按 B（封顶 100%）决定要不要抽；没抽中 ⇒ 这发子弹既不会爆炸也不带聚爆；</li>
+         *   <li>抽中后「范围伤害」/「聚爆标签」各 50%（{@code burstTagShare}）：</li>
+         *   <li>范围伤害 → 打上 {@link RaenItemHit#BURST_BOOM}（层数 = B×100），命中<b>每次都会炸</b>；</li>
+         *   <li>聚爆 → 给子弹挂 1 层聚爆标签，命中照常叠层。</li>
+         * </ul>
+         * 用 {@link RaenItemHit#BURST_DRAWN} 保证<b>一发子弹只抽一次</b>：否则穿过第二个爆炸领域时
+         * 会再抽一次，可能抽出「既带聚爆又自带爆炸」的组合。
+         */
+        private void rollExplosiveBurst(Bullet bullet) {
+            if (attr[0] <= 0f) return;
+            if (RaenBulletMarks.hasBulletMark(bullet, RaenItemHit.BURST_DRAWN)) return;
+            RaenBulletMarks.addBulletMark(bullet, RaenItemHit.BURST_DRAWN, 1);
+
+            if (!Mathf.chance(Math.min(1f, attr[0]))) return;
+
+            if (Mathf.chance(RaenItemHit.INSTANCE.burstTagShare)) {
+                RaenEffectJB.INSTANCE.attach(bullet, 1);
+            } else {
+                // 层数 = B×100，命中时 explode() 再除回来：后面经过别的领域改了属性也不影响这发子弹
+                RaenBulletMarks.addBulletMark(bullet, RaenItemHit.BURST_BOOM,
+                        Math.max(1, Math.round(attr[0] * RaenItemHit.ATTR_SCALE)));
             }
         }
 

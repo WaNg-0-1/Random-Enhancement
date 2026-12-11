@@ -17,10 +17,12 @@ public class PVESettings {
     public static final String KEY_MATRIX_IGNORE_CORE = "raen-pve-matrix-ignore-core";
     /** 矩阵网：是否无视敌人出生点禁建范围生成节点（默认关闭 = 不生成）。 */
     public static final String KEY_MATRIX_IGNORE_SPAWN = "raen-pve-matrix-ignore-spawn";
-    public static final int OFF    = 0;
-    public static final int EASY   = 1;
-    public static final int HARD   = 2;
-    public static final int DEFAULT = EASY;
+    public static final int OFF       = 0;
+    public static final int EASY      = 1;
+    public static final int HARD      = 2;
+    public static final int NIGHTMARE = 3;
+    public static final int HELL      = 4;
+    public static final int DEFAULT   = EASY;
 
     // ---- 效果等级：低级 / 中级 / 高级 ----
     public static final int TIER_LOW   = 0;
@@ -32,6 +34,8 @@ public class PVESettings {
     private static final float[][] TIER_CHANCE = {
             {0.66f, 0.33f, 0.01f},   // 简单：66% 低级 / 33% 中级 / 1% 高级
             {0.07f, 0.66f, 0.27f},   // 困难：7%  低级 / 66% 中级 / 27% 高级
+            {0.07f, 0.66f, 0.27f},   // 噩梦：沿用困难等级分布
+            {0.07f, 0.66f, 0.27f},   // 地狱：沿用困难等级分布
     };
 
     /** 困难难度在「单位等级」基础上额外增加的效果数量，索引 = 单位等级 - 1。 */
@@ -50,9 +54,11 @@ public class PVESettings {
     public static int getDifficulty() {
         if (Core.settings == null) return DEFAULT;
         int value = Core.settings.getInt(KEY_DIFFICULTY, DEFAULT);
-        // 旧版本的 2(普通) / 3(困难) 一并归入困难
+        // 只做越界钳制，不做旧值迁移：
+        // 3 在本版本就是「噩梦」、4 是「地狱」（v160.4.32 公告已说明，旧存档存过 3 会读成噩梦，需进设置确认）。
+        // 旧版本滑块上限是 困难=2，正常存档不会出现 3；真要迁移需在这里显式把 3 → HARD，会与公告冲突。
         if (value < OFF)  return OFF;
-        if (value > HARD) return HARD;
+        if (value > HELL) return HELL;
         return value;
     }
     public static boolean isEnabled() {
@@ -95,16 +101,31 @@ public class PVESettings {
     }
     public static float getDifficultyMultiplier() {
         switch (getDifficulty()) {
-            case EASY: return 1f;   // 简单
-            case HARD: return 2f;   // 困难
-            default:   return 1f;   // 关闭（不会被使用）
+            case EASY:      return 1f;   // 简单
+            case HARD:      return 2f;   // 困难
+            case NIGHTMARE: return 2f;   // 噩梦：效果数量与基础倍率另有加成
+            case HELL:      return 2f;   // 地狱：效果数量与基础倍率另有加成
+            default:        return 1f;   // 关闭（不会被使用）
+        }
+    }
+
+    /** 仅敌方单位（非玩家 / 非中立队）的基础倍率：伤害 / 攻速 / 血量。 */
+    public static float getEnemyBaseMultiplier() {
+        switch (getDifficulty()) {
+            case NIGHTMARE: return 1.25f;
+            case HELL:      return 1.75f;
+            default:        return 1f;
         }
     }
     /** 效果数量上限：简单不额外增加（= 单位等级），困难按单位等级额外增加。 */
     public static int getEffectCap(int unitTier) {
         int tier = Math.max(1, Math.min(HARD_EXTRA.length, unitTier));
-        if (getDifficulty() == HARD) return tier + HARD_EXTRA[tier - 1];
-        return tier;
+        int diff = getDifficulty();
+        int cap = tier;
+        if (diff >= HARD) cap += HARD_EXTRA[tier - 1];
+        if (diff >= NIGHTMARE) cap += 1;
+        if (diff >= HELL) cap += 1;
+        return cap;
     }
     /** 按当前难度掷一次效果等级，返回 TIER_LOW / TIER_MID / TIER_HIGH。 */
     public static int rollTier() {
@@ -118,10 +139,12 @@ public class PVESettings {
     }
     public static String label(int value) {
         switch (value) {
-            case OFF:  return Core.bundle.get("raen.difficulty.off");
-            case EASY: return Core.bundle.get("raen.difficulty.easy");
-            case HARD: return Core.bundle.get("raen.difficulty.hard");
-            default:   return Core.bundle.get("raen.difficulty.unknown");
+            case OFF:       return Core.bundle.get("raen.difficulty.off");
+            case EASY:      return Core.bundle.get("raen.difficulty.easy");
+            case HARD:      return Core.bundle.get("raen.difficulty.hard");
+            case NIGHTMARE: return Core.bundle.get("raen.difficulty.nightmare");
+            case HELL:      return Core.bundle.get("raen.difficulty.hell");
+            default:        return Core.bundle.get("raen.difficulty.unknown");
         }
     }
     private static void registerSlider() {
@@ -132,7 +155,7 @@ public class PVESettings {
                         KEY_DIFFICULTY,
                         DEFAULT,
                         OFF,
-                        HARD,
+                        HELL,
                         PVESettings::label
                 );
                 // 难度滑块下方的开关：开启后强化从「仅敌方」变为「所有队伍」。

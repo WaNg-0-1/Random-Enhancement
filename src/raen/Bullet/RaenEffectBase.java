@@ -294,6 +294,43 @@ public abstract class RaenEffectBase implements RaenEffect {
 
         // 给「绑定了自带效果」的子弹补标签
         markBoundBullets();
+
+        // 兜底：清掉「已经死了 / 已经不在世界里」的层数条目
+        staleTimer += delta;
+        if (staleTimer >= STALE_SWEEP_INTERVAL) {
+            staleTimer = 0f;
+            purgeStaleLayers();
+        }
+    }
+
+    /** 多久扫一次僵死条目（tick）：30 = 0.5 秒，开销是「所有效果的目标数」 */
+    private static final float STALE_SWEEP_INTERVAL = 30f;
+    private static float staleTimer = 0f;
+    private static final Seq<Healthc> staleKeys = new Seq<>();
+
+    /**
+     * 清掉层数表里「已经死了 / 已经被移出世界」的目标。
+     * <p>
+     * 正常死亡有 {@code UnitDestroyEvent} / {@code BlockDestroyEvent} 兜着，这里针对的是
+     * <b>被 {@code remove()} 掉、但 {@code dead} 标志没置位</b>的单位（例如波次 / 生成器清理）：
+     * 它们的 {@code dead()} 是 false，只有 {@code isValid()} 能识别，
+     * 否则层数文字会一直挂在上次死亡的坐标上（表现为原地的数字残留）。
+     */
+    private static void purgeStaleLayers() {
+        for (int i = 0; i < REGISTRY.size; i++) {
+            RaenEffectBase effect = REGISTRY.get(i);
+            if (effect.layers.size == 0) continue;
+
+            staleKeys.clear();
+            for (ObjectMap.Entry<Healthc, Integer> entry : effect.layers) {
+                Healthc key = entry.key;
+                if (key == null || key.dead() || !key.isValid()) staleKeys.add(key);
+            }
+            for (int j = 0; j < staleKeys.size; j++) {
+                effect.clearLayer(staleKeys.get(j));
+            }
+        }
+        staleKeys.clear();
     }
 
     private static void drawAll() {
@@ -303,6 +340,8 @@ public abstract class RaenEffectBase implements RaenEffect {
     }
 
     private static void resetAll() {
+        staleTimer = 0f;
+        staleKeys.clear();
         for (int i = 0; i < REGISTRY.size; i++) {
             RaenEffectBase effect = REGISTRY.get(i);
             effect.layers.clear();
@@ -429,9 +468,14 @@ public abstract class RaenEffectBase implements RaenEffect {
         return Team.derelict;
     }
 
-    /** 目标是否有效 */
+    /**
+     * 目标是否有效。
+     * <p>
+     * ★ 除了 {@code dead()} 还要看 {@code isValid()}：被 {@code remove()} 掉但没置 dead 的单位
+     * （波次 / 生成器清理）只有 isValid() 能识别，否则层数会挂在它们上次的位置上。
+     */
     public static boolean valid(Healthc target) {
-        return target != null && !target.dead() && target.health() > 0f;
+        return target != null && !target.dead() && target.isValid() && target.health() > 0f;
     }
 
     /** 目标体积（用于绘制层数文字时的偏移） */
@@ -633,7 +677,9 @@ public abstract class RaenEffectBase implements RaenEffect {
      * @param color 文字颜色（含 alpha）
      */
     public static void drawStacks(Healthc target, int slot, String text, float scale, Color color) {
-        if (target == null || text == null || text.isEmpty()) return;
+        // ★ 统一在这里挡掉「已经死了 / 已经不在世界里」的目标：各效果自己虽然也判了 dead()，
+        //   但被 remove() 掉的单位 dead() 仍是 false，只有 isValid() 能识别（否则会出现原地数字残留）
+        if (target == null || !valid(target) || text == null || text.isEmpty()) return;
         drawStacksAt(text, target.x(), stackSlotY(target, slot), scale, color);
     }
 

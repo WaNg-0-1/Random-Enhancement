@@ -93,6 +93,7 @@ public final class RaenMatrix {
     public float healEnergyPerSec = 3f;
     public float healMaxFrac = 0.006f;
     public float healLostFrac = 0.0045f;
+    public float healBasics = 5f;
     public float healRetargetInterval = 0.25f;
     public Color healColor = Color.valueOf("98ffa9");
     public int bulletMaxPerSec = 10;
@@ -1118,13 +1119,13 @@ public final class RaenMatrix {
                 if (st.healUnit != null) {
                     Unit u = st.healUnit;
                     float max = u.maxHealth;
-                    u.heal((max * cfg.healMaxFrac + (max - u.health) * cfg.healLostFrac) * sec);
+                    u.heal((max * cfg.healMaxFrac + (max - u.health) * cfg.healLostFrac + cfg.healBasics) * sec);
                     st.healX = u.x();
                     st.healY = u.y();
                 } else {
                     Building b = st.healBuild;
                     float max = b.block.health;
-                    b.heal((max * cfg.healMaxFrac + (max - b.health) * cfg.healLostFrac) * sec);
+                    b.heal((max * cfg.healMaxFrac + (max - b.health) * cfg.healLostFrac + cfg.healBasics) * sec);
                     st.healX = b.x;
                     st.healY = b.y;
                 }

@@ -70,12 +70,24 @@ public class raenStatusEffects {
     public static StatusEffect KineticCounterA, KineticCounterB, KineticCounterC; // 1~3 / 1~5 / 1~7 枚，倍率 1.5→3 / 4.5 / 6
     public static StatusEffect SelfDestructA, SelfDestructB, SelfDestructC;       // 自爆：5/10/15% 血范围伤害 + 3/6/9 枚动能导弹
     public static StatusEffect MatrixA, MatrixB, MatrixC;                         // 矩阵：0.75/1.3/1.85 能量每秒
+    /** 噩梦 / 地狱的敌方单位基础倍率载体：必定携带、不进随机池。 */
+    public static StatusEffect EnemyBaseBoost;
 
     // ---- 临别赠礼：携带者死亡时，把自身最大生命的一部分送给范围内残血最多的己方单位 ----
     public static StatusEffect PartingGiftA, PartingGiftB, PartingGiftC;   // 14/22/30 格，赠 15/30/45%，治疗与护盾上限 15/25/35%
 
     // ---- 余烬回响：开火记一次血+盾，停火再记一次，按差值绝对值补回 10/20/30% ----
     public static StatusEffect EmberEchoA, EmberEchoB, EmberEchoC;   // 补回 10%/20%/30%，血满转盾、盾 ≤ 50% 最大生命
+
+    // ---- 回溯：每 5 秒记录一次血量，记录期内跌破 10/25/40% 就拉回 60/70/80% ----
+    public static StatusEffect RewindA, RewindB, RewindC;
+
+    // ---- 进攻·战斗者：持续开火每 0.1 秒按开火时长回血（0.75/1/1.25 × 秒数/10，单次 150/300/600，不转盾）----
+    // 注意：战斗者不算「进攻系」互斥组，可以和 进攻·攻击 / 进攻·攻速 共存
+    public static StatusEffect OffenseFighterA, OffenseFighterB, OffenseFighterC;
+
+    // ---- 养战：连续 10 秒不接战才回血，每秒「最大生命 0.5/0.75/1% + 已损失 1/2/3%」，开火即失效 ----
+    public static StatusEffect WarNurtureA, WarNurtureB, WarNurtureC;
 
     // ---- 残影：低/中每 2 秒、高级每 1.5 秒快照血量，有衰减就按差值生成一个分身，自然消散时回血 ----
     public static StatusEffect AfterimageA, AfterimageB, AfterimageC;     // 1/2/3 个分身，回血 50%/75%/100%
@@ -170,6 +182,15 @@ public class raenStatusEffects {
     private static final Color COLOR_ECHO_A = Color.valueOf("f0d5b8"); // 余烬回响 低级（暖灰）
     private static final Color COLOR_ECHO_B = Color.valueOf("d9ab7f"); // 余烬回响 中级
     private static final Color COLOR_ECHO_C = Color.valueOf("b87c4a"); // 余烬回响 高级
+    private static final Color COLOR_REWIND_A = Color.valueOf("a8f0f0"); // 回溯 低级（时计青）
+    private static final Color COLOR_REWIND_B = Color.valueOf("6fe0e0"); // 回溯 中级
+    private static final Color COLOR_REWIND_C = Color.valueOf("33c4c4"); // 回溯 高级
+    private static final Color COLOR_FIGHTER_A = Color.valueOf("d8e8a0"); // 进攻·战斗者 低级（橄榄）
+    private static final Color COLOR_FIGHTER_B = Color.valueOf("b5cc6a"); // 进攻·战斗者 中级
+    private static final Color COLOR_FIGHTER_C = Color.valueOf("8fa83c"); // 进攻·战斗者 高级
+    private static final Color COLOR_NURTURE_A = Color.valueOf("cfe0c4"); // 养战 低级（灰绿）
+    private static final Color COLOR_NURTURE_B = Color.valueOf("a8c39a"); // 养战 中级
+    private static final Color COLOR_NURTURE_C = Color.valueOf("7d9c6c"); // 养战 高级
 
     public static void load() {
         // 残影的两个「存档载体」状态（不进效果池，只用来在存档里记住残影的归属与剩余寿命）
@@ -338,7 +359,7 @@ public class raenStatusEffects {
         addToContent(MarkFixedB);
         MarkFixedC = makeMark("MarkFixedC", 2.5f, 3, true, COLOR_MARK_FIXED);
         addToContent(MarkFixedC);
-        // ============ 进攻：连续攻击 60 秒蓄满，攻击 / 攻速各三档 ============
+        // ============ 进攻：连续攻击 36 秒蓄满，攻击 / 攻速各三档 ============
         OffenseAtkA = makeOffense("OffenseAtkA", raen.Enemy.StatusEffectCore.OffenseEffect.Kind.DAMAGE, 2f, COLOR_OFFENSE_ATK);
         addToContent(OffenseAtkA);
         OffenseAtkB = makeOffense("OffenseAtkB", raen.Enemy.StatusEffectCore.OffenseEffect.Kind.DAMAGE, 4f, COLOR_OFFENSE_ATK);
@@ -351,6 +372,20 @@ public class raenStatusEffects {
         addToContent(OffenseRateB);
         OffenseRateC = makeOffense("OffenseRateC", raen.Enemy.StatusEffectCore.OffenseEffect.Kind.RELOAD, 6f, COLOR_OFFENSE_RATE);
         addToContent(OffenseRateC);
+        // ============ 进攻·战斗者：每 0.1 秒按「开火秒数/10 × 系数」回血，单次封顶，不转盾 ============
+        OffenseFighterA = makeFighter("OffenseFighterA", 0.75f, 150f, COLOR_FIGHTER_A);
+        addToContent(OffenseFighterA);
+        OffenseFighterB = makeFighter("OffenseFighterB", 1.00f, 300f, COLOR_FIGHTER_B);
+        addToContent(OffenseFighterB);
+        OffenseFighterC = makeFighter("OffenseFighterC", 1.25f, 600f, COLOR_FIGHTER_C);
+        addToContent(OffenseFighterC);
+        // ============ 养战：非开火满 10 秒后每秒回「最大生命 0.5/0.75/1% + 已损失 1/2/3%」 ============
+        WarNurtureA = makeNurture("WarNurtureA", 0.005f, 0.01f, COLOR_NURTURE_A);
+        addToContent(WarNurtureA);
+        WarNurtureB = makeNurture("WarNurtureB", 0.0075f, 0.02f, COLOR_NURTURE_B);
+        addToContent(WarNurtureB);
+        WarNurtureC = makeNurture("WarNurtureC", 0.01f, 0.03f, COLOR_NURTURE_C);
+        addToContent(WarNurtureC);
         // ============ 行者系：持续移动 30 秒蓄满，停步归零；9 个互相排斥 ============
         // 疾步：移速 +0→200/400/600%，攻击/攻速倍率 100%→50%
         WalkerSprintA = makeWalker("WalkerSprintA", WalkerEffect.Kind.SPRINT, 2f, 0.50f, 0.50f, 1f, COLOR_WALK_SPRINT_A);
@@ -401,6 +436,16 @@ public class raenStatusEffects {
         addToContent(MatrixB);
         MatrixC = makeMatrix("MatrixC", 1.85f, COLOR_MX_C);
         addToContent(MatrixC);
+
+        EnemyBaseBoost = new StatusEffect("EnemyBaseBoost") {{
+            permanent = true;
+            show = false;
+            damageMultiplier = 1f;
+            reloadMultiplier = 1f;
+            healthMultiplier = 1f;
+            color = Color.valueOf("ffd54a");
+        }};
+        addToContent(EnemyBaseBoost);
         // ============ 临别赠礼：14/22/30 格，赠自身最大生命 15/30/45%，治疗/护盾各上限目标 15/25/35% ============
         PartingGiftA = makePartingGift("PartingGiftA", 14f, 0.15f, 0.15f, 0.15f, COLOR_GIFT_A);
         addToContent(PartingGiftA);
@@ -415,6 +460,13 @@ public class raenStatusEffects {
         addToContent(EmberEchoB);
         EmberEchoC = makeEmberEcho("EmberEchoC", 0.30f, COLOR_ECHO_C);
         addToContent(EmberEchoC);
+        // ============ 回溯：每 5 秒记录血量，记录期内跌破快照的 10/25/40% 就拉回 60/70/80% ============
+        RewindA = makeRewind("RewindA", 0.10f, 0.60f, COLOR_REWIND_A);
+        addToContent(RewindA);
+        RewindB = makeRewind("RewindB", 0.25f, 0.70f, COLOR_REWIND_B);
+        addToContent(RewindB);
+        RewindC = makeRewind("RewindC", 0.40f, 0.80f, COLOR_REWIND_C);
+        addToContent(RewindC);
         // ============ 残影：低/中 2 秒、高级 1.5 秒快照，分身血量=衰减差值，存续 4 秒，1/2/3 个，回血 50%/75%/100% ============
         AfterimageA = makeAfterimage("AfterimageA", 1, 0.50f, AfterimageEffect.SNAPSHOT_INTERVAL, COLOR_AFTERIMAGE_A);
         addToContent(AfterimageA);
@@ -666,6 +718,27 @@ public class raenStatusEffects {
         effect.color = color;
         return effect;
     }
+    private static StatusEffect makeNurture(String name, float maxHealthRatio, float lostRatio, Color color) {
+        WarNurtureEffect effect = new WarNurtureEffect(name, maxHealthRatio, lostRatio);
+        effect.damage = 0f;
+        effect.transitionDamage = 0f;
+        effect.color = color;
+        return effect;
+    }
+    private static StatusEffect makeFighter(String name, float healPerTickAtTen, float maxHealPerTick, Color color) {
+        OffenseFighterEffect effect = new OffenseFighterEffect(name, healPerTickAtTen, maxHealPerTick);
+        effect.damage = 0f;
+        effect.transitionDamage = 0f;
+        effect.color = color;
+        return effect;
+    }
+    private static StatusEffect makeRewind(String name, float triggerRatio, float restoreRatio, Color color) {
+        RewindEffect effect = new RewindEffect(name, triggerRatio, restoreRatio);
+        effect.damage = 0f;
+        effect.transitionDamage = 0f;
+        effect.color = color;
+        return effect;
+    }
     private static StatusEffect makeEmberEcho(String name, float refundRatio, Color color) {
         EmberEchoEffect effect = new EmberEchoEffect(name, refundRatio);
         effect.damage = 0f;
@@ -756,6 +829,9 @@ public class raenStatusEffects {
      *       残影 每1.5秒快照、3 个、存续4秒、消散回血100%（低出现率）
      *       临别赠礼 30 格·赠45%·上下限35%（与自爆同为死亡触发，两者不互斥，可同时结算）
      *       余烬回响 开火/停火各快照血+盾，按差值绝对值补回 10%/20%/30%（血满转盾，盾 ≤ 50% 最大生命）
+     *       回溯 每5秒记录血量，记录期内跌破 10%/25%/40% 就拉回 60%/70%/80% 并重新记录
+     *       进攻·战斗者 开火每0.1秒回「0.75×秒数/10」血，单次≤150，不转盾（进攻蓄满时间同时下调到 36 秒）
+     *       养战 非开火满10秒后每秒回「最大生命0.5%+已损失1%」，开火即失效
      *       行者 疾步 +0→600% / 动能 +0→300% / 追击 +0→300%（代价同低级）
      *       吞噬 每10秒 / 回血 75%
      *       动能反击 1~7 枚 / 倍率 1.5→6 / 自爆 15% + 9 枚 / 矩阵 1.85 能量每秒
@@ -772,7 +848,7 @@ public class raenStatusEffects {
                 MarkRandomA, MarkFixedA, AfterimageA,
                 OffenseAtkA, OffenseRateA,
                 WalkerSprintA, WalkerKineticA, WalkerPursuerA, DevourA, KineticCounterA, SelfDestructA, MatrixA,
-                PartingGiftA, EmberEchoA);
+                PartingGiftA, EmberEchoA, RewindA, OffenseFighterA, WarNurtureA);
         pools[PVESettings.TIER_MID] = buildPool(
                 SpeedB, HealthB, DamageB, ReloadB,
                 GenerateWingmanB, BulletSpawnArtillery, DamageReductionB, TeamHealthB,
@@ -783,7 +859,7 @@ public class raenStatusEffects {
                 MarkRandomB, MarkFixedB, AfterimageB,
                 OffenseAtkB, OffenseRateB,
                 WalkerSprintB, WalkerKineticB, WalkerPursuerB, DevourB, KineticCounterB, SelfDestructB, MatrixB,
-                PartingGiftB, EmberEchoB);
+                PartingGiftB, EmberEchoB, RewindB, OffenseFighterB, WarNurtureB);
         pools[PVESettings.TIER_HIGH] = buildPool(
                 SpeedC, HealthC, DamageC, ReloadC,
                 GenerateWingmanC, DamageReductionC, TeamHealthC,
@@ -794,7 +870,7 @@ public class raenStatusEffects {
                 MarkRandomC, MarkFixedC, AfterimageC,
                 OffenseAtkC, OffenseRateC,
                 WalkerSprintC, WalkerKineticC, WalkerPursuerC, DevourC, KineticCounterC, SelfDestructC, MatrixC,
-                PartingGiftC, EmberEchoC);
+                PartingGiftC, EmberEchoC, RewindC, OffenseFighterC, WarNurtureC);
         return pools;
     }
 
@@ -854,6 +930,10 @@ public class raenStatusEffects {
                 {MatrixA, MatrixB, MatrixC},
                 {PartingGiftA, PartingGiftB, PartingGiftC},
                 {EmberEchoA, EmberEchoB, EmberEchoC},
+                {RewindA, RewindB, RewindC},
+                // 战斗者不算「进攻系」：单独一组，允许与 进攻·攻击/攻速 共存
+                {OffenseFighterA, OffenseFighterB, OffenseFighterC},
+                {WarNurtureA, WarNurtureB, WarNurtureC},
         };
     }
 

@@ -26,6 +26,7 @@ import mindustry.type.StatusEffect;
 import mindustry.world.Tile;
 import mindustry.Vars;
 import raen.Bullet.effect.RaenEffectJY;
+import raen.Bullet.effect.RaenEffectLY;
 import raen.Bullet.effect.RaenEffectLS;
 import raen.Bullet.effect.RaenEffectZJ;
 import raen.Bullet.effect.RaenEffectZM;
@@ -38,8 +39,8 @@ import raen.Bullet.effect.RaenEffectZM;
  * <p>
  * <b>四属性</b>（爆炸 B / 燃烧 C / 放射 F / 放电 D）<b>独立于主标签与物品标签</b>，分两种结算方式：
  * <ul>
- *   <li><b>爆炸 B</b>（命中时）：B 概率在命中处造成半径 3.6B 格、伤害 = B + B×子弹伤害 的范围伤害；</li>
- *   <li><b>点燃 C</b>（命中时）：C 概率点燃命中处地面，并对半径 2C 内的敌方单位施加 5 秒燃烧；</li>
+ *   <li><b>爆炸 B</b>（命中时抽签）：抽中「范围伤害」的子弹在命中处炸，抽中「聚爆」的则给目标叠 1 层；</li>
+ *   <li><b>燃烧 C</b>（挂标签时）：每满 200% 给经过的子弹挂「燎原」标签，<b>不再有命中点燃</b>；</li>
  *   <li><b>放射性 F</b>（挂标签时）：方块按 F 的概率给经过的子弹挂「中毒」标签，命中照常叠中毒层；</li>
  *   <li><b>放电性 D</b>（挂标签时）：方块按 1.25×D 的概率给经过的子弹挂「电荷」标签，
  *       电荷按这发子弹的<b>全伤害</b>结算。</li>
@@ -62,14 +63,28 @@ public class RaenItemHit extends RaenEffectBase {
     /**
      * 四属性载体标签：方块把「装载物品的四属性合计」写在这两个标签上（层数 = 属性值 × 100）。
      * <p>
-     * 只有<b>爆炸（B）</b>与<b>点燃（C）</b>需要带到命中时结算；
-     * 放电（D）与放射（F）改在<b>挂标签时</b>直接判定并给子弹挂「电荷 / 中毒」标签
-     * （见 {@code RaenApplyBlock#rollAttributeTags}），所以不用写成属性标签。
+     * 只有<b>爆炸（B）</b>需要带到命中时结算；
+     * 燃烧（C）与放电（D）、放射（F）都在<b>挂标签时</b>直接判定并转成对应的标签
+     * （C→燎原，D→电荷，F→中毒，见 {@code RaenApplyBlock#rollAttributeTags}），所以不用写成属性标签。
      */
     public static final String ATTR_B = "raenAttrB";   // 爆炸性
-    public static final String ATTR_C = "raenAttrC";   // 燃烧性
+    /** 放电性（只用于「命中生成能量点」，层数 = D×100） */
+    public static final String ATTR_D = "raenAttrD";
+    // 燃烧性不再有「命中时」效果：它只在挂标签时转成「燎原」标签（记在 raenlyC 上），
+    // 所以不需要 ATTR_C 这个子弹属性载体（旧的 ATTR_C 标签已无人读取）
     /** 属性值 → 标签层数的放大倍数（0.15 → 15） */
     public static final float ATTR_SCALE = 100f;
+
+    /**
+     * 爆炸性在「子弹经过领域」时抽的那一次签：抽中「范围伤害」→ 打上本标签，
+     * 之后这发子弹<b>每次命中都会炸</b>（{@link #onHit()} 只看这个标签，不再按 B 掷骰）。
+     */
+    public static final String BURST_BOOM = "raenBurstBoom";
+    /**
+     * 「这发子弹已经为爆炸性抽过签」的标记：一发子弹只抽一次，
+     * 避免穿过第二个爆炸领域时又抽出一个「既带聚爆又爆炸」的组合。
+     */
+    public static final String BURST_DRAWN = "raenBurstDrawn";
 
     /** 追踪载体标签：层数 = 搜索半径（格）。硅 = 24，玻璃碎片 = 12 */
     public static final String HOMING = "raenHoming";
@@ -89,14 +104,22 @@ public class RaenItemHit extends RaenEffectBase {
     public float explodeFlatPerPoint = 1f;
     /** 爆炸：每 1 点爆炸性换算成子弹伤害的百分比（0.01 = 1%，即 B=2.2 → 2.2% 子弹伤害） */
     public float explodePercentPerPoint = 0.01f;
-    /** 点燃：每 1 点燃烧性提供的半径（格）—— 半径 = C × 该值（默认 2C） */
-    public float igniteRadiusPerPoint = 2f;
-    /** 点燃：燃烧持续时间（秒） */
-    public float igniteSeconds = 5f;
     /** 放电性 → 给经过的子弹挂「电荷」标签的概率倍率（方块挂标签时用） */
     public float chargeTagChance = 1.25f;
     /** 放射性 → 给经过的子弹挂「中毒」标签的概率倍率（方块挂标签时用） */
     public float poisonTagChance = 1f;
+    /**
+     * 爆炸性触发时的二选一权重：落到「聚爆」的比例，剩下的走「范围伤害」。
+     * 0.5 = 各一半（需求就是“概率相同”）。
+     */
+    public float burstTagShare = 0.5f;
+    /** 放电性 → 命中生成能量点的概率除数：概率 = D ÷ 该值（5 → D=100% 时 20%） */
+    public float energyNodeChanceDivisor = 5f;
+    /**
+     * 能量点生成半径在「目标碰撞体积」之外额外加的格数。
+     * 2 格太挤（同一目标被打几轮后节点会糊成一团），放宽到 6 格让它们铺得开一些。
+     */
+    public float energyNodeRadiusTiles = 6f;
 
     // ==================== 物品行为调参 ====================
     /** 钍：穿甲比例（额外造成 敌方护甲值 × 该比例 的伤害，等效无视这么多护甲） */
@@ -286,15 +309,22 @@ public class RaenItemHit extends RaenEffectBase {
         long mask = RaenItemTags.maskOf(ctxBullet);
         readAttributes(ctxBullet);
 
-        boolean anyAttr = attr[0] > 0f || attr[1] > 0f || attr[2] > 0f || attr[3] > 0f;
+        // 爆炸性在挂标签时抽过签：抽中「范围伤害」的子弹带着 BURST_BOOM（层数 = B×100）
+        int burst = RaenBulletMarks.getBulletMark(ctxBullet, BURST_BOOM);
+
+        boolean anyAttr = attr[0] > 0f || attr[3] > 0f || burst > 0;
         if (mask == 0L && !anyAttr) return;
 
         float damage = ctxDamage;
 
-        // ---- ① 四属性：只有爆炸 / 点燃在命中时结算 ----
-        // 概率来自方块里物品的合计（写在属性标签上），与子弹带了哪些物品标签无关
-        if (attr[0] > 0f && Mathf.chance(Math.min(1f, attr[0]))) explode();
-        if (attr[1] > 0f && Mathf.chance(Math.min(1f, attr[1]))) ignite();
+        // ---- ① 四属性：只有爆炸在命中时结算（燃烧性已在挂标签时转成「燎原」） ----
+        // 爆炸性由「经过领域时的那次抽签」决定：抽中范围伤害 ⇒ 每次命中都炸，不再按 B 掷骰
+        if (burst > 0) explode(burst / ATTR_SCALE);
+
+        // 放电：按 D/5 概率在目标附近生成一个能量点（10 秒后向最近的能量点放电）
+        if (attr[3] > 0f && Mathf.chance(Math.min(1f, attr[3] / Math.max(0.0001f, energyNodeChanceDivisor)))) {
+            spawnEnergyNode();
+        }
 
         // ---- ② 物品行为 ----
         if (RaenItemTags.has(mask, Items.lead)) leadHit(damage);
@@ -326,8 +356,9 @@ public class RaenItemHit extends RaenEffectBase {
      */
     public static void writeAttributes(Bullet bullet, float[] sums) {
         if (bullet == null || sums == null || sums.length < 4) return;
+        // 只写「命中时结算」的两项：爆炸性 / 放电性（燃烧在挂标签时就转成「燎原」了）
         writeAttr(bullet, ATTR_B, sums[0]);
-        writeAttr(bullet, ATTR_C, sums[1]);
+        writeAttr(bullet, ATTR_D, sums[3]);
     }
 
     private static void writeAttr(Bullet bullet, String tag, float value) {
@@ -337,12 +368,27 @@ public class RaenItemHit extends RaenEffectBase {
         RaenBulletMarks.addBulletMark(bullet, tag, encoded);
     }
 
-    /** 从子弹上读出四属性合计，写进 {@link #attr}（只有 B/C 会被带到命中，F/D 在挂标签时就结算了） */
+    /** 从子弹上读出属性（B / D 会带到命中，C / F 在挂标签时就结算成标签了） */
     private void readAttributes(Bullet bullet) {
         attr[0] = RaenBulletMarks.getBulletMark(bullet, ATTR_B) / ATTR_SCALE;
-        attr[1] = RaenBulletMarks.getBulletMark(bullet, ATTR_C) / ATTR_SCALE;
+        attr[1] = 0f;
         attr[2] = 0f;
-        attr[3] = 0f;
+        attr[3] = RaenBulletMarks.getBulletMark(bullet, ATTR_D) / ATTR_SCALE;
+    }
+
+    /**
+     * 在目标「碰撞体积 + 2 格」范围内随机取一个<b>整数坐标</b>生成能量点。
+     * 能量点没有碰撞体，只是 {@link RaenEnergyNode} 里的一条记录 + 一个光点。
+     */
+    private void spawnEnergyNode() {
+        if (ctxTarget == null) return;
+
+        Team team = ctxTeam != null ? ctxTeam : teamOf(ctxTarget);
+        float radius = targetSize(ctxTarget) + Math.max(0f, energyNodeRadiusTiles) * 8f;
+        if (radius <= 0f) return;
+
+        // 由管理器负责取整 + 避开已有能量点（不可重叠）
+        RaenEnergyNode.spawnInRadius(ctxTarget.x(), ctxTarget.y(), radius, team, attr[3]);
     }
 
     // ==================== 四属性 ====================
@@ -354,32 +400,14 @@ public class RaenItemHit extends RaenEffectBase {
      * 但换算成伤害时取百分之 B（B=2.2 → 2.2% 子弹伤害），两个系数分别由
      * {@link #explodeFlatPerPoint} / {@link #explodePercentPerPoint} 调。
      */
-    private void explode() {
-        float b = attr[0];
+    /** 爆炸：半径 / 伤害都按抽签时记下的 B 算（BURST_BOOM 的层数 ÷ 100） */
+    private void explode(float b) {
         float radius = b * explodeRadiusPerPoint * 8f;
         float damage = b * explodeFlatPerPoint + ctxDamage * b * explodePercentPerPoint;
         areaDamage(ctxTeam, ctxX, ctxY, radius, damage, null, true);   // 建筑也吃
         Fx.blastExplosion.at(ctxX, ctxY);
     }
 
-    /** 点燃：命中处点火，半径 2C 内敌方单位燃烧 5 秒 */
-    private void ignite() {
-        float c = attr[1];
-        float radius = c * igniteRadiusPerPoint * 8f;
-        final float x = ctxX, y = ctxY;
-        final float r2 = radius * radius;
-
-        Groups.unit.intersect(x - radius, y - radius, radius * 2f, radius * 2f, unit -> {
-            if (unit == null || unit.dead() || unit.team == ctxTeam) return;
-            if (unit.dst2(x, y) > r2) return;
-            unit.apply(StatusEffects.burning, igniteSeconds * 60f);
-            spawnFire(unit);
-        });
-
-        Tile tile = tileAt(x, y);
-        if (tile != null) Fires.create(tile);
-        Fx.fire.at(x, y);
-    }
 
     // ==================== 物品行为 ====================
 
@@ -863,9 +891,15 @@ public class RaenItemHit extends RaenEffectBase {
                 Core.bundle.get("raen.taghit.intro") + "\n" +
                 "  · " + Core.bundle.format("raen.attr.explode",
                         fmt(explodeRadiusPerPoint), fmt(explodeFlatPerPoint), fmt(explodePercentPerPoint * 100f)) + "\n" +
-                "  · " + Core.bundle.format("raen.attr.ignite", fmt(igniteRadiusPerPoint), fmt(igniteSeconds)) + "\n" +
-                "  · " + Core.bundle.get("raen.attr.radioactive") + "\n" +
-                "  · " + Core.bundle.format("raen.attr.charge", fmt(chargeTagChance)) + "\n" +
+                "  · " + Core.bundle.format("raen.attr.burst", fmt(burstTagShare * 100f)) + "[]\n" +
+                "  · " + Core.bundle.format("raen.attr.blaze",
+                        fmt(RaenEffectLY.INSTANCE.tagCPerStack * 100f)) + "[]\n" +
+                "  · " + Core.bundle.get("raen.attr.radioactive") + "[]\n" +
+                "  · " + Core.bundle.format("raen.attr.charge", fmt(chargeTagChance)) + "[]\n" +
+                "  · " + Core.bundle.format("raen.attr.spark",
+                        fmt(energyNodeChanceDivisor), fmt(energyNodeRadiusTiles),
+                        fmt(RaenEnergyNode.lifeSeconds), fmt(RaenEnergyNode.damagePerD),
+                        fmt(RaenEnergyNode.chainDelay)) + "[]\n" +
                 Core.bundle.get("raen.taghit.footer") + "\n" +
                 Core.bundle.get("raen.taghit.itemsHeader") + "\n[]" +
                 RaenItemTags.describeAll();

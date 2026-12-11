@@ -48,6 +48,8 @@ public class RaenMarkStatus extends StatusEffect {
 
         // 抽奖池是白名单（RaenEffectPool）：只有显式登记的效果才会被标印抽到，
         // 领域专用效果（如 RaenItemHit）不会混进来稀释概率。
+        // ★ 这里**不看** RaenApplyBlock.randomExclude（那只是「随机主标签」的排除表）：
+        //   中毒 / 转命 / 连锁 / 聚爆 这些由物品·属性提供的标签照样能被标印抽到。
         Seq<RaenEffectBase> pool = RaenEffectPool.all();
         if (pool == null || pool.size == 0) return;
 

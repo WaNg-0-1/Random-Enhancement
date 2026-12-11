@@ -10,7 +10,7 @@ import mindustry.gen.Unit;
 import mindustry.type.StatusEffect;
 
 /**
- * 进攻：持续攻击越久，倍率越高；停火立刻归零。
+ * 进攻：持续攻击越久，倍率越高；停火立刻归零。默认 36 秒蓄满。
  */
 public class OffenseEffect extends StatusEffect {
 
@@ -25,8 +25,8 @@ public class OffenseEffect extends StatusEffect {
     public Kind kind = Kind.DAMAGE;
     /** 蓄满时的倍率（2 = 200%）。 */
     public float maxMultiplier = 2f;
-    /** 蓄满需要的连续攻击时长（秒）。 */
-    public float rampSeconds = 60f;
+    /** 蓄满需要的连续攻击时长（秒）：36 秒（v160.4.31 从 60 秒下调）。 */
+    public float rampSeconds = 36f;
     /** 代价：蓄满时移速 / 有效血量倍率降到的值（0.25 = 25%）。 */
     public float minPenaltyMultiplier = 0.25f;
 
